@@ -1,5 +1,12 @@
 package com.walter.claudewilson.hook;
 
+import com.walter.claudewilson.model.PersonaSynth;
+
+import java.lang.reflect.Constructor;
+import java.util.ArrayList;
+import java.util.List;
+
+import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
@@ -44,8 +51,90 @@ final class BuildHooks {
                 setOptionalStaticString(version, "RELEASE_OR_PREVIEW_DISPLAY",
                         HookContext.HOST_RELEASE_OR_CODENAME);
             }
+            installFingerprintedPartitionsHook(build, loader, config);
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook build hooks: " + t);
+        }
+    }
+
+    /**
+     * Aligns {@code Build.getFingerprintedPartitions()} (API 29+) to the active spoofed
+     * {@code user/release-keys} fingerprint so partition-level probes ({@code system},
+     * {@code vendor}, {@code product}, {@code odm}, {@code odm_dlkm}, {@code bootimage}, etc.)
+     * never expose {@code userdebug}/{@code test-keys} or contradict {@code Build.FINGERPRINT}.
+     */
+    private static void installFingerprintedPartitionsHook(Class<?> build, ClassLoader loader,
+                                                           HookConfig config) {
+        try {
+            final String rawSpoofFp = config.build.get("FINGERPRINT");
+            final String targetFp = (rawSpoofFp != null && !rawSpoofFp.isEmpty())
+                    ? rewriteFingerprintRelease(rawSpoofFp, HookContext.HOST_RELEASE) : "";
+            final Class<?> partClass = XposedHelpers.findClassIfExists(
+                    "android.os.Build$Partition", loader);
+            Constructor<?> ctorTmp = null;
+            if (partClass != null) {
+                try {
+                    ctorTmp = partClass.getDeclaredConstructor(
+                            String.class, String.class, long.class);
+                    ctorTmp.setAccessible(true);
+                } catch (Throwable ignored) {
+                }
+            }
+            final Constructor<?> partCtor = ctorTmp;
+            XposedBridge.hookAllMethods(build, "getFingerprintedPartitions",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    Object res = param.getResult();
+                    if (!(res instanceof List)) {
+                        return;
+                    }
+                    List<?> orig = (List<?>) res;
+                    if (orig.isEmpty()) {
+                        return;
+                    }
+                    List<Object> out = new ArrayList<Object>(orig.size());
+                    boolean changed = false;
+                    for (Object part : orig) {
+                        if (part == null) {
+                            continue;
+                        }
+                        try {
+                            String name = (String) XposedHelpers.callMethod(part, "getName");
+                            String fp = (String) XposedHelpers.callMethod(part, "getFingerprint");
+                            String aligned = PersonaSynth.alignPartitionFingerprint(fp, targetFp);
+                            if (aligned != null && !aligned.equals(fp)) {
+                                Object replaced = null;
+                                if (partCtor != null && name != null) {
+                                    long timeMs = 0L;
+                                    try {
+                                        Object tm = XposedHelpers.callMethod(part, "getBuildTimeMillis");
+                                        if (tm instanceof Number) {
+                                            timeMs = ((Number) tm).longValue();
+                                        }
+                                    } catch (Throwable ignored) {
+                                    }
+                                    replaced = partCtor.newInstance(name, aligned, Long.valueOf(timeMs));
+                                } else {
+                                    XposedHelpers.setObjectField(part, "mFingerprint", aligned);
+                                    replaced = part;
+                                }
+                                out.add(replaced);
+                                changed = true;
+                                continue;
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        out.add(part);
+                    }
+                    if (changed) {
+                        param.setResult(out);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook build partitions: " + t);
+            }
         }
     }
 

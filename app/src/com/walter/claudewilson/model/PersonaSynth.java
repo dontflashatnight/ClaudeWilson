@@ -381,4 +381,49 @@ public final class PersonaSynth {
             return "";
         }
     }
+
+    /** Partition build fingerprint properties checked by Android {@code Build.getFingerprintedPartitions()}. */
+    public static final String[] PARTITION_FINGERPRINT_PROPS = {
+            "ro.system.build.fingerprint",
+            "ro.system_ext.build.fingerprint",
+            "ro.system_dlkm.build.fingerprint",
+            "ro.product.build.fingerprint",
+            "ro.vendor.build.fingerprint",
+            "ro.vendor_dlkm.build.fingerprint",
+            "ro.odm.build.fingerprint",
+            "ro.odm_dlkm.build.fingerprint",
+            "ro.bootimage.build.fingerprint",
+    };
+
+    /**
+     * Aligns a {@code Build.Partition} fingerprint to {@code spoofedFingerprint} when active, and
+     * sanitizes non-release build type/tags ({@code userdebug}/{@code eng}/{@code test-keys}/
+     * {@code dev-keys}) to {@code user/release-keys} so partition metadata never contradicts
+     * {@code Build.FINGERPRINT}, {@code Build.TYPE}, or {@code Build.TAGS}.
+     */
+    public static String alignPartitionFingerprint(String rawFingerprint, String spoofedFingerprint) {
+        String base = (spoofedFingerprint != null && !spoofedFingerprint.trim().isEmpty())
+                ? spoofedFingerprint.trim()
+                : (rawFingerprint == null ? "" : rawFingerprint.trim());
+        if (base.isEmpty()) {
+            return base;
+        }
+        int lastColon = base.lastIndexOf(':');
+        if (lastColon <= 0 || lastColon + 1 >= base.length()) {
+            return base;
+        }
+        String tail = base.substring(lastColon + 1);
+        int slash = tail.indexOf('/');
+        if (slash <= 0 || slash + 1 >= tail.length()) {
+            return base;
+        }
+        String type = tail.substring(0, slash);
+        String tags = tail.substring(slash + 1);
+        boolean dirtyType = !"user".equals(type);
+        boolean dirtyTags = !"release-keys".equals(tags);
+        if (!dirtyType && !dirtyTags) {
+            return base;
+        }
+        return base.substring(0, lastColon + 1) + "user/release-keys";
+    }
 }

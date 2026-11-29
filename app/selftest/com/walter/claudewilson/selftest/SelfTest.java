@@ -3383,6 +3383,17 @@ public final class SelfTest {
                         && uninstallCmd.contains("guard.mode")
                         && uninstallCmd.contains(BodyguardPolicy.MODE_OFF)
                         && uninstallCmd.contains(Ipv6Policy.MODE_SPOOF));
+        check("PersonaSynth aligns partition fingerprints and covers all 9 partitions including odm_dlkm",
+                java.util.Arrays.asList(PersonaSynth.PARTITION_FINGERPRINT_PROPS)
+                        .contains("ro.odm_dlkm.build.fingerprint")
+                        && PersonaSynth.PARTITION_FINGERPRINT_PROPS.length == 9
+                        && "lineage/sagit/sagit:15/AP3A.241005.015/1:user/release-keys".equals(
+                                PersonaSynth.alignPartitionFingerprint(
+                                        "lineage/sagit/sagit:15/AP3A.241005.015/1:userdebug/test-keys", ""))
+                        && "samsung/pa3qxxx/pa3q:15/AP3A.240905.015/S938B:user/release-keys".equals(
+                                PersonaSynth.alignPartitionFingerprint(
+                                        "lineage/sagit/sagit:15/AP3A/1:eng/dev-keys",
+                                        "samsung/pa3qxxx/pa3q:15/AP3A.240905.015/S938B:user/release-keys")));
     }
 
     private static void diagnosticArchiveParserSplitsStagingCachesCleanly() {

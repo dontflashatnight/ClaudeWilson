@@ -112,6 +112,15 @@
       ],
       "checklist_ids": []
     },
+    "api:Landroid/os/Build;->getFingerprintedPartitions": {
+      "category": "build",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BuildHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Aligns all Build.Partition fingerprints with spoofed Build.FINGERPRINT and sanitizes userdebug/eng/test-keys/dev-keys"
+    },
     "api:Landroid/os/Build$VERSION;->SDK_INT": {
       "category": "build",
       "status": "HOOKED_JAVA",
@@ -942,6 +951,78 @@
       "notes": "Covered by TelephonyHooks"
     },
     "prop:ro.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.system.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.system_ext.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.system_dlkm.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.product.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.vendor.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.vendor_dlkm.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.odm.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.odm_dlkm.build.fingerprint": {
+      "category": "sysprop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.bootimage.build.fingerprint": {
       "category": "sysprop",
       "status": "HOOKED_BOTH",
       "owner_files": [
@@ -1867,6 +1948,30 @@
         "DataClean.java"
       ],
       "notes": "Claude v1.261120.19 IsolatedWebViewProfile per-account WebView profile mapping; wiped cleanly by pm clear."
+    },
+    "api:Landroid/hardware/SensorManager;->getSensorList": {
+      "category": "api",
+      "status": "DEAD_BOUNDARY",
+      "owner_files": [],
+      "notes": "DeviceFacts sensor_names_sha256 hardware cohort hash (name|vendor only, no readings/calibration); real device cohort is clean"
+    },
+    "api:Landroid/system/Os;->uname": {
+      "category": "api",
+      "status": "DEAD_BOUNDARY",
+      "owner_files": [],
+      "notes": "DeviceFacts kernel_release truncated by ^\\d+\\.\\d+(\\.\\d+)?(-android\\d+)? (strips -ksu/-lineage suffixes)"
+    },
+    "path:/proc/self/statm": {
+      "category": "path",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Lg57/f process memory/ANR sampler (/proc/self/statm alongside stat and wchan)"
+    },
+    "path:/sys/devices/system/cpu/cpu": {
+      "category": "path",
+      "status": "DEAD_BOUNDARY",
+      "owner_files": [],
+      "notes": "DeviceFacts cpu_max_freqs_khz hardware cohort; spoofing contradicts real SoC/GPU"
     }
   }
 }

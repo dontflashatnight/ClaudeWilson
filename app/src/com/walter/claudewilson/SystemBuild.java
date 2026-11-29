@@ -78,6 +78,7 @@ final class SystemBuild {
             "ro.system_ext.build.fingerprint",
             "ro.system_dlkm.build.fingerprint",
             "ro.vendor_dlkm.build.fingerprint",
+            "ro.odm_dlkm.build.fingerprint",
             "ro.bootimage.build.fingerprint",
     };
 
@@ -122,6 +123,7 @@ final class SystemBuild {
         out.put("ro.system_ext.build.fingerprint", fingerprint);
         out.put("ro.system_dlkm.build.fingerprint", fingerprint);
         out.put("ro.vendor_dlkm.build.fingerprint", fingerprint);
+        out.put("ro.odm_dlkm.build.fingerprint", fingerprint);
         out.put("ro.bootimage.build.fingerprint", fingerprint);
         return out;
     }

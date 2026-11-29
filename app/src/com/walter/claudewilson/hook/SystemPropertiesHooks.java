@@ -105,6 +105,16 @@ final class SystemPropertiesHooks {
             out.put(PROP_RELEASE_OR_CODENAME, HookContext.HOST_RELEASE_OR_CODENAME);
             out.put(PROP_RELEASE_OR_PREVIEW, HookContext.HOST_RELEASE_OR_CODENAME);
         }
+        String mainFp = resolve(config, "ro.build.fingerprint");
+        if (mainFp != null && !mainFp.isEmpty()) {
+            String alignedFp = com.walter.claudewilson.model.PersonaSynth
+                    .alignPartitionFingerprint(mainFp, mainFp);
+            for (String pKey : com.walter.claudewilson.model.PersonaSynth.PARTITION_FINGERPRINT_PROPS) {
+                if (!out.containsKey(pKey)) {
+                    out.put(pKey, alignedFp);
+                }
+            }
+        }
         return out;
     }
 
@@ -123,8 +133,13 @@ final class SystemPropertiesHooks {
                     ? HookContext.HOST_RELEASE_OR_CODENAME : null;
         }
         String value = config.props.get(key);
+        if (value == null && key.endsWith(".build.fingerprint") && key.startsWith("ro.")) {
+            value = config.props.get("ro.build.fingerprint");
+        }
         if (value != null && key.endsWith(".build.fingerprint")) {
-            return BuildHooks.rewriteFingerprintRelease(value, HookContext.HOST_RELEASE);
+            return com.walter.claudewilson.model.PersonaSynth.alignPartitionFingerprint(
+                    BuildHooks.rewriteFingerprintRelease(value, HookContext.HOST_RELEASE),
+                    BuildHooks.rewriteFingerprintRelease(value, HookContext.HOST_RELEASE));
         }
         return value;
     }

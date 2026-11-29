@@ -97,6 +97,14 @@ jobs:
             gh release edit "${TAG}" \
               --title "ClaudeWilson ${TAG}" \
               --notes-file "${NOTES_FILE}"
+            if [ -f "${APK}" ] && [ -f "${SHA_FILE}" ]; then
+              gh release upload "${TAG}" "${APK}" "${SHA_FILE}" --clobber
+              for OLD in $(gh release view "${TAG}" --json assets -q '.assets[].name'); do
+                if [ "${OLD}" != "$(basename "${APK}")" ] && [ "${OLD}" != "$(basename "${SHA_FILE}")" ]; then
+                  gh release delete-asset "${TAG}" "${OLD}" -y || true
+                fi
+              done
+            fi
           else
             if [ -f "${APK}" ] && [ -f "${SHA_FILE}" ]; then
               gh release create "${TAG}" "${APK}" "${SHA_FILE}" \
