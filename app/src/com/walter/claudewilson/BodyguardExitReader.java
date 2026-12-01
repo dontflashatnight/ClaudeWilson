@@ -85,7 +85,10 @@ final class BodyguardExitReader {
         }
         String latestKillKey = "";
         long latestKillTs = 0L;
-        for (String line : out.split("\\n")) {
+        String[] rawLines = out.split("\\n");
+        // Parse CWLOCK first so .unlock timestamps are known before evaluating any KILLED events;
+        // otherwise a kill already auto-unlocked by IpGuardDaemon would resurrect the lock/iptables.
+        for (String line : rawLines) {
             String trimmed = line.trim();
             if (trimmed.startsWith("CWLOCK ")) {
                 sawLockLine = true;
@@ -94,8 +97,10 @@ final class BodyguardExitReader {
                     try { lockTs = Long.parseLong(parts[1]); } catch (NumberFormatException ignored) {}
                     try { unlockTs = Long.parseLong(parts[2]); } catch (NumberFormatException ignored) {}
                 }
-                continue;
             }
+        }
+        for (String line : rawLines) {
+            String trimmed = line.trim();
             if (trimmed.isEmpty() || !trimmed.contains("CWBG1|")) {
                 continue;
             }
@@ -124,11 +129,16 @@ final class BodyguardExitReader {
             if (isNew) {
                 seen.add(dedup);
                 ingested++;
-                if (killMode && "KILLED".equalsIgnoreCase(ev.action)) {
+                if (com.walter.claudewilson.model.BodyguardPolicy.shouldLockFromHarvestedKill(
+                        killMode, ev.action, ts, sawLockLine, unlockTs)) {
                     lockedNowByEvent = true;
                     BodyguardStore.setLocked(context, spec.id(), true);
                     BodyguardStore.setLockReason(context, spec.id(), ev.signalKey);
-                    new RootActions(context).syncBodyguardLock(spec, true);
+                    // GATE_IP_FLIP kills are already enforced synchronously by root IpGuardDaemon;
+                    // re-running syncBodyguardLock here races with autoUnlockIpLock() on fast recovery.
+                    if (!com.walter.claudewilson.model.BodyguardPolicy.GATE_IP_FLIP.equals(ev.gate)) {
+                        new RootActions(context).syncBodyguardLock(spec, true);
+                    }
                 }
                 Diag.info("bodyguard", "harvested " + spec.id() + " " + ev.action
                         + " " + ev.gate + " " + ev.signalKey);

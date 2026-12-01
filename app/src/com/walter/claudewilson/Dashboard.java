@@ -1003,7 +1003,7 @@ final class Dashboard extends UiSection {
                         boolean ipChanged = !baseIp.isEmpty()
                                 && !res.liveIp.isEmpty()
                                 && !baseIp.equals(res.liveIp);
-                        if (ipChanged) {
+                        if (ipChanged && ipCfg.blocksSameCountryFlip()) {
                             ScreenUpdates.post(screen -> IpGuardSheet.showBaselineSwitchConfirm(
                                     screen, baseIp, baseIso, res.liveIp, res.liveIso,
                                     () -> new Thread(() -> {
@@ -1028,7 +1028,8 @@ final class Dashboard extends UiSection {
                         }
                         BodyguardStore.setLocked(Dashboard.this, target.id(), false);
                         if (RootShell.rootReady()) {
-                            if (baseIp.isEmpty() && !res.liveIp.isEmpty() && !res.liveIso.isEmpty()) {
+                            if (!res.liveIp.isEmpty() && !res.liveIso.isEmpty()
+                                    && (baseIp.isEmpty() || !ipCfg.blocksSameCountryFlip())) {
                                 ra.updateLastTargetIp(target, res.liveIp, res.liveIso);
                             }
                             ra.syncBodyguardLock(target, false);

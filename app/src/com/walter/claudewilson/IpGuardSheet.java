@@ -54,6 +54,7 @@ final class IpGuardSheet {
         final boolean[] killDrop = new boolean[]{init.killOnDrop};
         final boolean[] killRest = new boolean[]{init.killOnRestricted};
         final String[] drift = new String[]{init.driftPolicy};
+        final String[] sameCc = new String[]{init.sameCountryPolicy};
         final boolean[] pollMin = new boolean[]{init.pollEveryMin};
 
         final Dialog dialog = new Dialog(ctx);
@@ -162,10 +163,48 @@ final class IpGuardSheet {
                     }));
             driftRow.addView(seg);
             card1.addView(driftRow);
+            card1.addView(hairline(ctx));
+
+            // Row 4: Same-country IP rotation (3-way segmented control; default Alert for eSIM/mobile)
+            LinearLayout sameRow = new LinearLayout(ctx);
+            sameRow.setOrientation(LinearLayout.HORIZONTAL);
+            sameRow.setGravity(Gravity.CENTER_VERTICAL);
+            sameRow.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+
+            sameRow.addView(dotView(ctx, AMBER));
+            TextView sLbl = txt(ctx,
+                    Lang.t("同地区换 IP", "Same-Region IP Change", "同地域での IP 変化"),
+                    12.5f, FG, true);
+            sLbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            sameRow.addView(sLbl);
+
+            LinearLayout sameSeg = new LinearLayout(ctx);
+            sameSeg.setOrientation(LinearLayout.HORIZONTAL);
+            sameSeg.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
+            sameSeg.setBackground(box(ctx, BG, STROKE, 9));
+            sameSeg.addView(segItem(ctx, Lang.t("允许", "Allow", "許可"),
+                    IpGuardPolicy.SAME_COUNTRY_OFF.equals(sameCc[0]), CARD2, FG, () -> {
+                        sameCc[0] = IpGuardPolicy.SAME_COUNTRY_OFF;
+                        renderBody[0].run();
+                    }));
+            sameSeg.addView(segItem(ctx, Lang.t("提醒", "Alert", "通知"),
+                    IpGuardPolicy.SAME_COUNTRY_WARN.equals(sameCc[0]), 0x33E5A93B, AMBER, () -> {
+                        sameCc[0] = IpGuardPolicy.SAME_COUNTRY_WARN;
+                        renderBody[0].run();
+                    }));
+            sameSeg.addView(segItem(ctx, Lang.t("拦住", "Block", "遮断"),
+                    IpGuardPolicy.SAME_COUNTRY_KILL.equals(sameCc[0]), 0x38E55353, 0xFFFCA5A5, () -> {
+                        sameCc[0] = IpGuardPolicy.SAME_COUNTRY_KILL;
+                        renderBody[0].run();
+                    }));
+            sameRow.addView(sameSeg);
+            card1.addView(sameRow);
             body.addView(card1);
 
             // Card 2: Periodic 1-min IP check + pinned baseline IP display
-            boolean needCountry = killRest[0] || !IpGuardPolicy.DRIFT_OFF.equals(drift[0]);
+            boolean needCountry = killRest[0]
+                    || !IpGuardPolicy.DRIFT_OFF.equals(drift[0])
+                    || !IpGuardPolicy.SAME_COUNTRY_OFF.equals(sameCc[0]);
             LinearLayout card2 = groupCard(ctx, 11);
             card2.addView(switchRow(ctx, 0,
                     Lang.t("每分钟核对 IP", "Check IP Every Minute", "毎分 IP を確認"),
@@ -230,7 +269,7 @@ final class IpGuardSheet {
             dialog.dismiss();
             if (callback != null) {
                 callback.onSave(new IpGuardPolicy.Config(
-                        killDrop[0], killRest[0], drift[0], pollMin[0]));
+                        killDrop[0], killRest[0], drift[0], sameCc[0], pollMin[0]));
             }
         });
         sheet.addView(done);

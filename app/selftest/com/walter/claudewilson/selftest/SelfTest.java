@@ -3014,23 +3014,127 @@ public final class SelfTest {
         check("Target process unchanged IP is allowed cleanly",
                 targetSameIp.isAllow(), targetSameIp.action);
 
-        IpGuardPolicy.Verdict targetSameCcFlip = IpGuardPolicy.evaluateForTarget(
+        IpGuardPolicy.Verdict targetSameCcDefault = IpGuardPolicy.evaluateForTarget(
                 BodyguardPolicy.MODE_BLOCK_KILL, def, "US",
                 "1.1.1.1", "US", "2.2.2.2", "US", true, true, "", restricted);
-        check("Target process same-country IP flip triggers circuit-breaker KILL in BLOCK_KILL mode",
-                targetSameCcFlip.isKill()
-                        && "ip:flip:1.1.1.1->2.2.2.2".equals(targetSameCcFlip.signalKey)
-                        && "1.1.1.1".equals(IpGuardPolicy.parsePrevIpFromFlipSignal(targetSameCcFlip.signalKey))
-                        && IpGuardPolicy.isIpFlipSignal(targetSameCcFlip.signalKey),
-                targetSameCcFlip.action + ":" + targetSameCcFlip.signalKey);
+        check("Default same-country IP rotation (eSIM/mobile) alerts without killing",
+                IpGuardPolicy.SAME_COUNTRY_WARN.equals(def.sameCountryPolicy)
+                        && !def.blocksSameCountryFlip()
+                        && targetSameCcDefault.isWarn()
+                        && "ip:flip:1.1.1.1->2.2.2.2".equals(targetSameCcDefault.signalKey)
+                        && "1.1.1.1".equals(IpGuardPolicy.parsePrevIpFromFlipSignal(targetSameCcDefault.signalKey))
+                        && IpGuardPolicy.isIpFlipSignal(targetSameCcDefault.signalKey),
+                targetSameCcDefault.action + ":" + targetSameCcDefault.signalKey);
+
+        IpGuardPolicy.Config sameAllowCfg = new IpGuardPolicy.Config(
+                true, true, IpGuardPolicy.DRIFT_KILL, IpGuardPolicy.SAME_COUNTRY_OFF, true);
+        IpGuardPolicy.Verdict targetSameCcAllow = IpGuardPolicy.evaluateForTarget(
+                BodyguardPolicy.MODE_BLOCK_KILL, sameAllowCfg, "US",
+                "1.1.1.1", "US", "2.2.2.2", "US", true, true, "", restricted);
+        check("Same-country IP rotation is silently allowed when SAME_COUNTRY_OFF",
+                targetSameCcAllow.isAllow(), targetSameCcAllow.action);
+
+        IpGuardPolicy.Config sameKillCfg = new IpGuardPolicy.Config(
+                true, true, IpGuardPolicy.DRIFT_KILL, IpGuardPolicy.SAME_COUNTRY_KILL, true);
+        IpGuardPolicy.Verdict targetSameCcKill = IpGuardPolicy.evaluateForTarget(
+                BodyguardPolicy.MODE_BLOCK_KILL, sameKillCfg, "US",
+                "1.1.1.1", "US", "2.2.2.2", "US", true, true, "", restricted);
+        check("Same-country IP flip triggers circuit-breaker KILL when SAME_COUNTRY_KILL",
+                sameKillCfg.blocksSameCountryFlip()
+                        && targetSameCcKill.isKill()
+                        && "ip:flip:1.1.1.1->2.2.2.2".equals(targetSameCcKill.signalKey),
+                targetSameCcKill.action + ":" + targetSameCcKill.signalKey);
 
         IpGuardPolicy.Verdict targetSameCcObserve = IpGuardPolicy.evaluateForTarget(
-                BodyguardPolicy.MODE_OBSERVE, def, "US",
+                BodyguardPolicy.MODE_OBSERVE, sameKillCfg, "US",
                 "1.1.1.1", "US", "2.2.2.2", "US", true, true, "", restricted);
-        check("Target process same-country IP flip emits OBSERVED alert in OBSERVE mode",
+        check("Same-country IP flip emits OBSERVED alert in OBSERVE mode even under SAME_COUNTRY_KILL",
                 targetSameCcObserve.isWarn()
                         && "ip:flip:1.1.1.1->2.2.2.2".equals(targetSameCcObserve.signalKey),
                 targetSameCcObserve.action + ":" + targetSameCcObserve.signalKey);
+
+        IpGuardPolicy.Config onlySameWarnCfg = new IpGuardPolicy.Config(
+                false, false, IpGuardPolicy.DRIFT_OFF, IpGuardPolicy.SAME_COUNTRY_WARN, true);
+        IpGuardPolicy.Config allOffCfg = new IpGuardPolicy.Config(
+                false, false, IpGuardPolicy.DRIFT_OFF, IpGuardPolicy.SAME_COUNTRY_OFF, true);
+        check("sameCountryPolicy alone enables country/IP checking when non-OFF",
+                onlySameWarnCfg.needsCountryCheck() && onlySameWarnCfg.anyEnabled()
+                        && !allOffCfg.needsCountryCheck() && !allOffCfg.anyEnabled());
+
+        check("normalizeSameCountryPolicy maps valid tokens and defaults unknown/null to WARN",
+                IpGuardPolicy.SAME_COUNTRY_OFF.equals(IpGuardPolicy.normalizeSameCountryPolicy("off"))
+                        && IpGuardPolicy.SAME_COUNTRY_WARN.equals(IpGuardPolicy.normalizeSameCountryPolicy(" warn "))
+                        && IpGuardPolicy.SAME_COUNTRY_KILL.equals(IpGuardPolicy.normalizeSameCountryPolicy("KILL"))
+                        && IpGuardPolicy.SAME_COUNTRY_WARN.equals(IpGuardPolicy.normalizeSameCountryPolicy(null))
+                        && IpGuardPolicy.SAME_COUNTRY_WARN.equals(IpGuardPolicy.normalizeSameCountryPolicy("bad")));
+
+        IpGuardPolicy.Config legacy4Arg = new IpGuardPolicy.Config(
+                true, true, IpGuardPolicy.DRIFT_KILL, true);
+        check("Legacy 4-arg IpGuardPolicy.Config defaults sameCountryPolicy to WARN",
+                IpGuardPolicy.SAME_COUNTRY_WARN.equals(legacy4Arg.sameCountryPolicy));
+
+        // eSIM scenario: even with sameCountryPolicy=OFF (allow), restricted region, cross-country
+        // drift, and expected proxy drop MUST still be blocked under BLOCK_KILL.
+        IpGuardPolicy.Verdict esimRestricted = IpGuardPolicy.evaluateForTarget(
+                BodyguardPolicy.MODE_BLOCK_KILL, sameAllowCfg, "JP",
+                "10.0.0.1", "JP", "10.0.0.2", "CN", false, false, "", restricted);
+        IpGuardPolicy.Verdict esimCrossCountry = IpGuardPolicy.evaluateForTarget(
+                BodyguardPolicy.MODE_BLOCK_KILL, sameAllowCfg, "JP",
+                "10.0.0.1", "JP", "10.0.0.3", "US", false, false, "", restricted);
+        IpGuardPolicy.Verdict esimProxyDrop = IpGuardPolicy.evaluateForTarget(
+                BodyguardPolicy.MODE_BLOCK_KILL, sameAllowCfg, "JP",
+                "10.0.0.1", "JP", "10.0.0.2", "JP", true, false, "", restricted);
+        check("eSIM SAME_COUNTRY_OFF still kills on restricted region, cross-country drift, and proxy drop",
+                esimRestricted.isKill() && "restricted".equals(esimRestricted.kind)
+                        && esimCrossCountry.isKill() && "drift".equals(esimCrossCountry.kind)
+                        && esimProxyDrop.isKill() && "vpn_down".equals(esimProxyDrop.kind),
+                esimRestricted.kind + "/" + esimCrossCountry.kind + "/" + esimProxyDrop.kind);
+
+        // Rolling baseline helper: eSIM airplane-mode / reboot dynamic IP rolls forward in WARN/OFF
+        // (preventing repeated 60s alert spam), stays pinned in KILL, and never overwrites on foreign drift.
+        check("shouldRollBaselineIp rolls forward on same-country flip in WARN/OFF, stays pinned in KILL",
+                IpGuardPolicy.shouldRollBaselineIp(def, "", "203.0.113.10", "JP", "JP")
+                        && IpGuardPolicy.shouldRollBaselineIp(def, "203.0.113.10", "203.0.113.20", "JP", "JP")
+                        && IpGuardPolicy.shouldRollBaselineIp(sameAllowCfg, "203.0.113.10", "203.0.113.20", "JP", "JP")
+                        && !IpGuardPolicy.shouldRollBaselineIp(def, "203.0.113.10", "203.0.113.10", "JP", "JP")
+                        && !IpGuardPolicy.shouldRollBaselineIp(def, "203.0.113.10", "198.51.100.5", "JP", "US")
+                        && !IpGuardPolicy.shouldRollBaselineIp(sameKillCfg, "203.0.113.10", "203.0.113.20", "JP", "JP"));
+
+        // Auto-unlock helper: eSIM returning to JP with fresh dynamic IP auto-unlocks under WARN/OFF,
+        // requires exact pinned IP under KILL, and never auto-unlocks while still in CN/US or proxy down.
+        check("canAutoUnlockIpLock auto-unlocks fresh same-country eSIM IP in WARN/OFF, pins in KILL",
+                IpGuardPolicy.canAutoUnlockIpLock(def, "203.0.113.10", "JP", "203.0.113.99", "JP", false, false, restricted)
+                        && IpGuardPolicy.canAutoUnlockIpLock(sameAllowCfg, "203.0.113.10", "JP", "203.0.113.99", "JP", false, false, restricted)
+                        && !IpGuardPolicy.canAutoUnlockIpLock(def, "203.0.113.10", "JP", "198.51.100.5", "CN", false, false, restricted)
+                        && !IpGuardPolicy.canAutoUnlockIpLock(def, "203.0.113.10", "JP", "203.0.113.99", "JP", true, false, restricted)
+                        && !IpGuardPolicy.canAutoUnlockIpLock(sameKillCfg, "203.0.113.10", "JP", "203.0.113.99", "JP", false, false, restricted)
+                        && IpGuardPolicy.canAutoUnlockIpLock(sameKillCfg, "203.0.113.10", "JP", "203.0.113.10", "JP", false, false, restricted));
+
+        String syncOnlySameWarn = IpGuardPolicy.shellSyncCommand(
+                BodyguardPolicy.MODE_BLOCK_KILL, onlySameWarnCfg,
+                "com.walter.claudewilson", "claude", "com.anthropic.claude", "Claude",
+                "JP", restricted);
+        String syncAllOff = IpGuardPolicy.shellSyncCommand(
+                BodyguardPolicy.MODE_BLOCK_KILL, allOffCfg,
+                "com.walter.claudewilson", "claude", "com.anthropic.claude", "Claude",
+                "JP", restricted);
+        String syncSameKill = IpGuardPolicy.shellSyncCommand(
+                BodyguardPolicy.MODE_BLOCK_KILL, sameKillCfg,
+                "com.walter.claudewilson", "claude", "com.anthropic.claude", "Claude",
+                "JP", restricted);
+        check("shellSyncCommand writes SAME_COUNTRY_POLICY and honors all-off stop",
+                syncOnlySameWarn.contains("SAME_COUNTRY_POLICY=WARN")
+                        && syncOnlySameWarn.contains("com.walter.claudewilson.Bridge guard")
+                        && syncSameKill.contains("SAME_COUNTRY_POLICY=KILL")
+                        && !syncAllOff.contains("SAME_COUNTRY_POLICY="));
+
+        check("shouldLockFromHarvestedKill never resurrects a kill already superseded by newer .unlock",
+                BodyguardPolicy.shouldLockFromHarvestedKill(true, "KILLED", 2000L, true, 1000L)
+                        && BodyguardPolicy.shouldLockFromHarvestedKill(true, "KILLED", 2000L, true, 0L)
+                        && !BodyguardPolicy.shouldLockFromHarvestedKill(true, "KILLED", 2000L, true, 2000L)
+                        && !BodyguardPolicy.shouldLockFromHarvestedKill(true, "KILLED", 2000L, true, 3000L)
+                        && !BodyguardPolicy.shouldLockFromHarvestedKill(true, "OBSERVED", 2000L, true, 0L)
+                        && !BodyguardPolicy.shouldLockFromHarvestedKill(false, "KILLED", 2000L, true, 0L));
 
         IpGuardPolicy.Verdict targetCountryFlip = IpGuardPolicy.evaluateForTarget(
                 BodyguardPolicy.MODE_BLOCK_KILL, def, "US",
@@ -3061,6 +3165,7 @@ public final class SelfTest {
                         && syncCmd.contains("com.walter.claudewilson.Bridge guard")
                         && syncCmd.contains("APK_PATH=$APK")
                         && syncCmd.contains("EXPECT_TUN=$EXP_TUN")
+                        && syncCmd.contains("SAME_COUNTRY_POLICY=WARN")
                         && syncCmd.contains("POLL_MIN=1")
                         && syncCmd.contains("RESTRICTED_CSV=CN,HK,MO,RU")
                         && syncCmd.contains("ip-guard.pid"));

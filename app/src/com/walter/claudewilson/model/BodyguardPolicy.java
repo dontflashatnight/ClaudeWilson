@@ -149,6 +149,25 @@ public final class BodyguardPolicy {
     }
 
     /**
+     * True when a newly harvested {@code KILLED} event at {@code eventTimeMs} should engage the
+     * process lock and UID kill-switch. Returns false if a newer or equal {@code .unlock}
+     * timestamp already superseded the event (e.g. {@code IpGuardDaemon.autoUnlockIpLock}
+     * already cleared the lock before the UI harvested {@code .netevent}).
+     */
+    public static boolean shouldLockFromHarvestedKill(boolean killMode, String action,
+                                                      long eventTimeMs,
+                                                      boolean sawLockLine,
+                                                      long unlockFileTimeMs) {
+        if (!killMode || !"KILLED".equalsIgnoreCase(nn(action).trim())) {
+            return false;
+        }
+        if (sawLockLine && unlockFileTimeMs > 0L && eventTimeMs <= unlockFileTimeMs) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Returns true only when ClaudeWilson has a previously recorded install stamp and the current
      * APK install stamp differs (i.e. an in-place upgrade occurred, not a fresh install).
      */

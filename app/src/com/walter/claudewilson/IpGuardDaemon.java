@@ -684,21 +684,10 @@ final class IpGuardDaemon {
                             new File(IpGuardPolicy.lockReasonPath(cfg.targetId)));
                     pinnedIp = IpGuardPolicy.parsePrevIpFromFlipSignal(lockReason);
                 }
-                if (!pinnedIp.isEmpty()) {
-                    // Baseline IP is pinned from first use: only auto-unlock when the exact
-                    // original baseline IP returns. Adopting a new IP requires explicit user
-                    // confirmation in the Unlock baseline-switch prompt.
-                    if (pinnedIp.equals(liveIp) && liveIso.equals(cfg.expectedIso)
-                            && (!cfg.expectProxy || proxyUp)) {
-                        autoUnlockIpLock(cfg);
-                    }
-                    return;
-                }
-                IpGuardPolicy.Verdict rec = IpGuardPolicy.evaluate(
-                        BodyguardPolicy.MODE_BLOCK_KILL, cfg.ipCfg, cfg.expectedIso, liveIso,
-                        cfg.expectProxy, proxyUp, "", cfg.restrictedIsos);
-                if (!rec.isKill() && liveIso.equals(cfg.expectedIso)) {
-                    if (!liveIp.isEmpty()) {
+                if (IpGuardPolicy.canAutoUnlockIpLock(cfg.ipCfg, pinnedIp, cfg.expectedIso,
+                        liveIp, liveIso, cfg.expectProxy, proxyUp, cfg.restrictedIsos)) {
+                    if (IpGuardPolicy.shouldRollBaselineIp(cfg.ipCfg, pinnedIp, liveIp,
+                            cfg.expectedIso, liveIso)) {
                         writeLastTargetIp(cfg.targetId, liveIp, liveIso);
                     }
                     autoUnlockIpLock(cfg);
@@ -765,10 +754,9 @@ final class IpGuardDaemon {
             emitIncident(cfg, "OBSERVED", v.signalKey, source, msg);
         }
         if (!liveIp.isEmpty() && !liveIso.isEmpty()) {
-            // Pin the baseline IP strictly on first use; never silently overwrite an existing
-            // baseline IP (only explicit user confirmation on Unlock or a region switch may update it).
             String[] existing = readLastTargetIp(cfg.targetId);
-            if (existing[0].isEmpty()) {
+            if (IpGuardPolicy.shouldRollBaselineIp(cfg.ipCfg, existing[0], liveIp,
+                    cfg.expectedIso, liveIso)) {
                 writeLastTargetIp(cfg.targetId, liveIp, liveIso);
             }
         }
@@ -1061,6 +1049,7 @@ final class IpGuardDaemon {
         boolean killDrop = true;
         boolean killRest = true;
         String drift = IpGuardPolicy.DRIFT_KILL;
+        String sameCc = IpGuardPolicy.DEFAULT_SAME_COUNTRY_POLICY;
         boolean pollMin = true;
         boolean expectProxy = false;
         Set<String> restricted = new LinkedHashSet<String>();
@@ -1086,7 +1075,9 @@ final class IpGuardDaemon {
                 else if ("KILL_ON_DROP".equals(k)) killDrop = "1".equals(v);
                 else if ("KILL_ON_RESTRICTED".equals(k)) killRest = "1".equals(v);
                 else if ("DRIFT_POLICY".equals(k)) drift = IpGuardPolicy.normalizeDriftPolicy(v);
-                else if ("POLL_MIN".equals(k)) pollMin = "1".equals(v);
+                else if ("SAME_COUNTRY_POLICY".equals(k)) {
+                    sameCc = IpGuardPolicy.normalizeSameCountryPolicy(v);
+                } else if ("POLL_MIN".equals(k)) pollMin = "1".equals(v);
                 else if ("EXPECT_PROXY".equals(k)) expectProxy = "1".equals(v);
                 else if ("RESTRICTED_CSV".equals(k) && !v.isEmpty()) {
                     for (String iso : v.split(",")) {
@@ -1101,7 +1092,8 @@ final class IpGuardDaemon {
             closeQuiet(br);
         }
 
-        IpGuardPolicy.Config ipCfg = new IpGuardPolicy.Config(killDrop, killRest, drift, pollMin);
+        IpGuardPolicy.Config ipCfg = new IpGuardPolicy.Config(
+                killDrop, killRest, drift, sameCc, pollMin);
         if (BodyguardPolicy.MODE_OFF.equals(mode) || !ipCfg.anyEnabled()
                 || targetId.isEmpty() || !ShellQuote.packageName(targetPkg)) {
             return null;

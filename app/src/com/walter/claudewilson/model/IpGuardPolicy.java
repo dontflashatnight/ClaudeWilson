@@ -15,7 +15,8 @@ import java.util.Set;
  *   <li>Proxy/VPN drop or split-tunnel direct bypass to local interface;</li>
  *   <li>Egress country flip into a restricted region (e.g. CN/HK/MO/RU);</li>
  *   <li>Non-restricted cross-country drift (configurable: OFF / WARN / KILL);</li>
- *   <li>Same-country dynamic IP rotation is always allowed (zero false kills).</li>
+ *   <li>Same-country dynamic IP rotation (configurable: OFF / WARN / KILL; default WARN so
+ *       cellular/eSIM IP changes alert once without stranding the user).</li>
  * </ul>
  */
 public final class IpGuardPolicy {
@@ -23,6 +24,10 @@ public final class IpGuardPolicy {
     public static final String DRIFT_OFF = "OFF";
     public static final String DRIFT_WARN = "WARN";
     public static final String DRIFT_KILL = "KILL";
+
+    public static final String SAME_COUNTRY_OFF = DRIFT_OFF;
+    public static final String SAME_COUNTRY_WARN = DRIFT_WARN;
+    public static final String SAME_COUNTRY_KILL = DRIFT_KILL;
 
     public static final String ACTION_ALLOW = "ALLOW";
     public static final String ACTION_WARN = "OBSERVED";
@@ -35,10 +40,11 @@ public final class IpGuardPolicy {
     public static final String PID_PATH = DIR + "/ip-guard.pid";
     public static final String IPTABLES_CHAIN = "cw_bg_drop";
 
-    /** User-approved defaults: strict protection enabled out of the box. */
+    /** User-approved defaults: strict protection on drops/country flips; alert on same-country IP rotation. */
     public static final boolean DEFAULT_KILL_ON_DROP = true;
     public static final boolean DEFAULT_KILL_ON_RESTRICTED = true;
     public static final String DEFAULT_DRIFT_POLICY = DRIFT_KILL;
+    public static final String DEFAULT_SAME_COUNTRY_POLICY = SAME_COUNTRY_WARN;
     public static final boolean DEFAULT_POLL_EVERY_MIN = true;
 
     private IpGuardPolicy() {
@@ -48,23 +54,36 @@ public final class IpGuardPolicy {
         public final boolean killOnDrop;
         public final boolean killOnRestricted;
         public final String driftPolicy;
+        public final String sameCountryPolicy;
         public final boolean pollEveryMin;
 
         public Config(boolean killOnDrop, boolean killOnRestricted,
                       String driftPolicy, boolean pollEveryMin) {
+            this(killOnDrop, killOnRestricted, driftPolicy, DEFAULT_SAME_COUNTRY_POLICY, pollEveryMin);
+        }
+
+        public Config(boolean killOnDrop, boolean killOnRestricted,
+                      String driftPolicy, String sameCountryPolicy, boolean pollEveryMin) {
             this.killOnDrop = killOnDrop;
             this.killOnRestricted = killOnRestricted;
             this.driftPolicy = normalizeDriftPolicy(driftPolicy);
+            this.sameCountryPolicy = normalizeSameCountryPolicy(sameCountryPolicy);
             this.pollEveryMin = pollEveryMin;
         }
 
         public static Config defaults() {
             return new Config(DEFAULT_KILL_ON_DROP, DEFAULT_KILL_ON_RESTRICTED,
-                    DEFAULT_DRIFT_POLICY, DEFAULT_POLL_EVERY_MIN);
+                    DEFAULT_DRIFT_POLICY, DEFAULT_SAME_COUNTRY_POLICY, DEFAULT_POLL_EVERY_MIN);
+        }
+
+        public boolean blocksSameCountryFlip() {
+            return SAME_COUNTRY_KILL.equals(sameCountryPolicy);
         }
 
         public boolean needsCountryCheck() {
-            return killOnRestricted || !DRIFT_OFF.equals(driftPolicy);
+            return killOnRestricted
+                    || !DRIFT_OFF.equals(driftPolicy)
+                    || !SAME_COUNTRY_OFF.equals(sameCountryPolicy);
         }
 
         public boolean anyEnabled() {
@@ -111,6 +130,18 @@ public final class IpGuardPolicy {
             return u;
         }
         return DEFAULT_DRIFT_POLICY;
+    }
+
+    /** Normalizes stored same-country IP rotation policy; unknown defaults to {@link #SAME_COUNTRY_WARN}. */
+    public static String normalizeSameCountryPolicy(String raw) {
+        if (raw == null) {
+            return DEFAULT_SAME_COUNTRY_POLICY;
+        }
+        String u = raw.trim().toUpperCase(Locale.ROOT);
+        if (SAME_COUNTRY_OFF.equals(u) || SAME_COUNTRY_WARN.equals(u) || SAME_COUNTRY_KILL.equals(u)) {
+            return u;
+        }
+        return DEFAULT_SAME_COUNTRY_POLICY;
     }
 
     /** Normalizes a two-letter ISO country code, or returns empty if invalid. */
@@ -217,14 +248,78 @@ public final class IpGuardPolicy {
         String curIp = liveIp == null ? "" : liveIp.trim();
         String mode = BodyguardPolicy.normalizeMode(guardMode);
         Config c = cfg == null ? Config.defaults() : cfg;
-        if (!BodyguardPolicy.MODE_OFF.equals(mode) && c.anyEnabled()
+        if (!BodyguardPolicy.MODE_OFF.equals(mode)
                 && !prevIp.isEmpty() && !curIp.isEmpty() && !prevIp.equals(curIp)) {
-            String act = BodyguardPolicy.MODE_BLOCK_KILL.equals(mode)
-                    ? ACTION_KILL : ACTION_WARN;
-            return new Verdict(act, "ip:flip:" + prevIp + "->" + curIp,
-                    "ip_flip", normalizeIso(liveIso), baseIso);
+            if (SAME_COUNTRY_KILL.equals(c.sameCountryPolicy)) {
+                String act = BodyguardPolicy.MODE_BLOCK_KILL.equals(mode)
+                        ? ACTION_KILL : ACTION_WARN;
+                return new Verdict(act, "ip:flip:" + prevIp + "->" + curIp,
+                        "ip_flip", normalizeIso(liveIso), baseIso);
+            }
+            if (SAME_COUNTRY_WARN.equals(c.sameCountryPolicy)) {
+                return new Verdict(ACTION_WARN, "ip:flip:" + prevIp + "->" + curIp,
+                        "ip_flip", normalizeIso(liveIso), baseIso);
+            }
         }
         return base;
+    }
+
+    /**
+     * Decides whether the daemon should write or roll forward {@code <target>.lastip} after a
+     * non-kill verification verdict.
+     *
+     * <p>Always pins on first observation. Under {@link #SAME_COUNTRY_KILL} an existing baseline
+     * IP is never silently overwritten; under {@link #SAME_COUNTRY_OFF} / {@link #SAME_COUNTRY_WARN}
+     * (eSIM/cellular dynamic IP) the baseline rolls forward once the live egress stays in
+     * {@code expectedIso}, preventing repeated alerts on subsequent polls while never letting a
+     * foreign-country drift overwrite the expected-region baseline.
+     */
+    public static boolean shouldRollBaselineIp(Config cfg,
+                                               String existingIp, String liveIp,
+                                               String expectedIso, String liveIso) {
+        String cur = liveIp == null ? "" : liveIp.trim();
+        String curIso = normalizeIso(liveIso);
+        if (cur.isEmpty() || curIso.isEmpty()) {
+            return false;
+        }
+        String prev = existingIp == null ? "" : existingIp.trim();
+        if (prev.isEmpty()) {
+            return true;
+        }
+        Config c = cfg == null ? Config.defaults() : cfg;
+        if (c.blocksSameCountryFlip() || prev.equals(cur)) {
+            return false;
+        }
+        String exp = normalizeIso(expectedIso);
+        return exp.isEmpty() || curIso.equals(exp);
+    }
+
+    /**
+     * Decides whether an IP-locked target can auto-unlock on network recovery.
+     *
+     * <p>Under {@link #SAME_COUNTRY_KILL} with a pinned baseline IP, recovery requires the exact
+     * pinned IP to return. Under {@link #SAME_COUNTRY_OFF} / {@link #SAME_COUNTRY_WARN}
+     * (eSIM/cellular), any fresh IP in {@code expectedIso} that passes policy checks auto-unlocks.
+     */
+    public static boolean canAutoUnlockIpLock(Config cfg, String pinnedIp,
+                                              String expectedIso,
+                                              String liveIp, String liveIso,
+                                              boolean expectProxy, boolean proxyUp,
+                                              Set<String> restrictedIsos) {
+        String curIso = normalizeIso(liveIso);
+        String exp = normalizeIso(expectedIso);
+        if (curIso.isEmpty() || exp.isEmpty() || !curIso.equals(exp)) {
+            return false;
+        }
+        Config c = cfg == null ? Config.defaults() : cfg;
+        String pin = pinnedIp == null ? "" : pinnedIp.trim();
+        String cur = liveIp == null ? "" : liveIp.trim();
+        if (!pin.isEmpty() && c.blocksSameCountryFlip()) {
+            return pin.equals(cur) && (!expectProxy || proxyUp);
+        }
+        Verdict rec = evaluate(BodyguardPolicy.MODE_BLOCK_KILL, c, exp, curIso,
+                expectProxy, proxyUp, "", restrictedIsos);
+        return !rec.isKill();
     }
 
     /** Extracts the pre-flip IP (e.g. "1.1.1.1") from {@code ip:flip:1.1.1.1->2.2.2.2}, else "". */
@@ -669,6 +764,7 @@ public final class IpGuardPolicy {
                 .append("KILL_ON_DROP=").append(kDrop).append('\n')
                 .append("KILL_ON_RESTRICTED=").append(kRest).append('\n')
                 .append("DRIFT_POLICY=").append(c.driftPolicy).append('\n')
+                .append("SAME_COUNTRY_POLICY=").append(c.sameCountryPolicy).append('\n')
                 .append("POLL_MIN=").append(pollMin).append('\n')
                 .append("RESTRICTED_CSV=").append(restCsv).append('\n')
                 .append("EXPECT_TUN=$EXP_TUN\n")

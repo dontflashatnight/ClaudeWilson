@@ -36,6 +36,7 @@ final class BodyguardStore {
     private static final String IP_DROP_PREFIX = "ip_drop.";
     private static final String IP_REST_PREFIX = "ip_rest.";
     private static final String IP_DRIFT_PREFIX = "ip_drift.";
+    private static final String IP_SAME_CC_PREFIX = "ip_same_cc.";
     private static final String IP_POLL_PREFIX = "ip_poll.";
 
     private static volatile Map<String, BodyguardPolicy.TargetBaseline> cachedBaselines;
@@ -95,7 +96,7 @@ final class BodyguardStore {
         prefs(ctx).edit().putString(LOCK_REASON_PREFIX + targetId, clean).apply();
     }
 
-    /** Returns per-space IP Protection settings, defaulting to user-approved strict defaults. */
+    /** Returns per-space IP Protection settings, defaulting to user-approved defaults. */
     static IpGuardPolicy.Config ipGuardConfig(Context ctx, String userId) {
         String u = userId == null || userId.isEmpty() ? "0" : userId;
         SharedPreferences p = prefs(ctx);
@@ -103,8 +104,10 @@ final class BodyguardStore {
         boolean killOnRest = p.getBoolean(IP_REST_PREFIX + u, IpGuardPolicy.DEFAULT_KILL_ON_RESTRICTED);
         String drift = IpGuardPolicy.normalizeDriftPolicy(
                 p.getString(IP_DRIFT_PREFIX + u, IpGuardPolicy.DEFAULT_DRIFT_POLICY));
+        String sameCc = IpGuardPolicy.normalizeSameCountryPolicy(
+                p.getString(IP_SAME_CC_PREFIX + u, IpGuardPolicy.DEFAULT_SAME_COUNTRY_POLICY));
         boolean pollMin = p.getBoolean(IP_POLL_PREFIX + u, IpGuardPolicy.DEFAULT_POLL_EVERY_MIN);
-        return new IpGuardPolicy.Config(killOnDrop, killOnRest, drift, pollMin);
+        return new IpGuardPolicy.Config(killOnDrop, killOnRest, drift, sameCc, pollMin);
     }
 
     static void setIpGuardConfig(Context ctx, String userId, IpGuardPolicy.Config cfg) {
@@ -114,6 +117,7 @@ final class BodyguardStore {
                 .putBoolean(IP_DROP_PREFIX + u, c.killOnDrop)
                 .putBoolean(IP_REST_PREFIX + u, c.killOnRestricted)
                 .putString(IP_DRIFT_PREFIX + u, c.driftPolicy)
+                .putString(IP_SAME_CC_PREFIX + u, c.sameCountryPolicy)
                 .putBoolean(IP_POLL_PREFIX + u, c.pollEveryMin)
                 .apply();
         PAYLOAD_CACHE.clear();
