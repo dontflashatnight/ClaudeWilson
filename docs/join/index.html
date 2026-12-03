@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>ClaudeWilson X Group</title>
+  <style>
+    :root{color-scheme:dark}
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1116;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px;text-align:center}
+    .card{max-width:380px;width:100%;padding:28px 24px;border:1px solid #1e3136;border-radius:16px;background:#111921;box-shadow:0 16px 40px rgba(0,0,0,.45)}
+    h1{margin:0 0 8px;font-size:18px;font-weight:700;letter-spacing:.2px}
+    #status{font-size:13px;color:#9fb0bc;line-height:1.6}
+    a.btn{display:block;margin-top:18px;padding:12px 16px;border-radius:10px;background:#2ec4b6;color:#061315;font-size:14px;font-weight:700;text-decoration:none}
+    a.btn:active{opacity:.88}
+    .sub{margin-top:14px;font-size:12px;color:#7f929f;line-height:1.5}
+    .sub a{color:#58d1c7;text-decoration:none}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>ClaudeWilson X Group</h1>
+    <div id="status">正在获取最新群聊入口 / Fetching latest invite...</div>
+    <a id="go" class="btn" href="https://x.com/i/chat/group_join/g2118665695424864750/J1O75q2cZj" rel="noopener">立即加入 X 群聊 / Join X Group</a>
+    <div class="sub">若提示链接失效，请联系 <a id="fb" href="https://x.com/2WalterW" rel="noopener">@2WalterW</a> 更新入口</div>
+  </div>
+  <script>
+    (async () => {
+      const go = document.getElementById('go');
+      const fb = document.getElementById('fb');
+      const st = document.getElementById('status');
+      try {
+        const res = await fetch('./target.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data.fallback && /^https:\/\//.test(data.fallback)) {
+          fb.href = data.fallback;
+        }
+        if (data.url && /^https:\/\/x\.com\/i\/chat\/group_join\//.test(data.url)) {
+          go.href = data.url;
+          st.textContent = '正在跳转到 X 群聊 / Redirecting to X Group...';
+          window.location.replace(data.url);
+          return;
+        }
+        throw new Error('Invalid target');
+      } catch (e) {
+        st.textContent = '未触发自动跳转，请点击下方按钮进入 / Tap below to join';
+      }
+    })();
+  </script>
+</body>
+</html>

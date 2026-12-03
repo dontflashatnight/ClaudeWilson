@@ -19,7 +19,7 @@ ClaudeWilson is an offline, reversible Android workbench: it gates launches upfr
 </p>
 
 <p align="center">
-  <a href="https://x.com/i/chat/group_join/g2118665695424864750/bFuy8UtwS7">
+  <a href="https://dontflashatnight.github.io/ClaudeWilson/join/">
     <img src="docs/App_Preview/x-group-en.svg" width="580" alt="Join ClaudeWilson X Community Chat">
   </a>
 </p>

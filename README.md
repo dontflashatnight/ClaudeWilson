@@ -19,7 +19,7 @@ ClaudeWilson 是一个离线、可逆的 Android 环境对齐与观测工作台�
 </p>
 
 <p align="center">
-  <a href="https://x.com/i/chat/group_join/g2118665695424864750/bFuy8UtwS7">
+  <a href="https://dontflashatnight.github.io/ClaudeWilson/join/">
     <img src="docs/App_Preview/x-group-zh.svg" width="580" alt="加入 ClaudeWilson X 交流群">
   </a>
 </p>
