@@ -34,6 +34,8 @@ final class PersonaPanel extends UiSection {
     private WorkbenchActions actions;
     private int mismatches;
     private boolean restrictedNativeSim;
+    private String nativeSimIso = "";
+    private String nativeRestrictedEnv = "";
     private final RootActions rootActions;
     private final RegionActions regionActions;
     private volatile String payload;
@@ -415,6 +417,8 @@ final class PersonaPanel extends UiSection {
         payload = null;
         mismatches = 0;
         restrictedNativeSim = false;
+        nativeSimIso = "";
+        nativeRestrictedEnv = "";
         final String user = currentUser.get();
         if (!com.walter.claudewilson.model.ShellQuote.numeric(user)) {
             card.addView(txt(Lang.t("请输入数字空间 ID", "Enter a numeric space ID",
@@ -661,17 +665,11 @@ final class PersonaPanel extends UiSection {
         liveOp = simValue(liveOp);
         liveIso = simValue(liveIso);
         liveCarrier = simValue(liveCarrier);
-        // With no region selected, the card's own country is what should be shown; a previous
-        // carrier-config override leaves its value cached in the subscription record and the
-        // platform only refreshes it when it re-reads the card. The MCC still names the card, so
-        // in the off state it wins when the two disagree. Computed after simValue(): the raw
-        // property may still carry the leading per-slot comma.
-        if (!hasPersona && !empty(liveOp) && liveOp.length() >= 3) {
-            String fromMcc = mccIso(liveOp.substring(0, 3));
-            if (!empty(fromMcc) && !fromMcc.equalsIgnoreCase(liveIso)) {
-                liveIso = fromMcc;
-            }
-        }
+        String derivedMccIso = (!empty(liveOp) && liveOp.length() >= 3)
+                ? mccIso(liveOp.substring(0, 3)) : "";
+        nativeSimIso = !empty(derivedMccIso) ? derivedMccIso : liveIso;
+        com.walter.claudewilson.model.Tables simTables =
+                com.walter.claudewilson.platform.TablesLoader.load(this);
         liveNet = simValue(liveNet);
         liveNetIso = simValue(liveNetIso);
         liveNetName = simValue(liveNetName);
@@ -680,6 +678,11 @@ final class PersonaPanel extends UiSection {
         String liveTz = DeviceSignals.getprop("persist.sys.timezone");
         if (empty(liveTz)) {
             liveTz = java.util.TimeZone.getDefault().getID();
+        }
+        if (!hasPersona) {
+            nativeRestrictedEnv = com.walter.claudewilson.model.SimPolicy
+                    .isRestrictedTimezoneOrLocale(simTables, Targets.current().id(),
+                            liveTz, java.util.Locale.getDefault().toLanguageTag());
         }
         // The target language is whatever the target process reads from the hook payload or per-app
         // locale. It is not this control app's UI language and not the system fallback locale.
@@ -1033,13 +1036,16 @@ final class PersonaPanel extends UiSection {
         }
 
         // ---- GROUP 2: LANGUAGE & LOCATION ----
+        String sysLocaleTag = java.util.Locale.getDefault().toLanguageTag();
         String langShown;
         int langStatus;
         if (!hasPersona) {
-            langShown = targetLocaleUsable
-                    ? targetLocale.value().replace('-', '_')
-                    : dash;
-            langStatus = -1;
+            if (targetLocaleUsable) {
+                langShown = targetLocale.value().replace('-', '_');
+            } else {
+                langShown = sysLocaleTag + " · " + Lang.t("跟随系统", "system", "システム");
+            }
+            langStatus = nativeRestrictedEnv.startsWith("locale:") ? 0 : -1;
         } else if (targetLocaleLive) {
             langShown = liveLoc;
             langStatus = comparison(loc.replace("-", "_"), liveLoc) == 1
@@ -1061,7 +1067,9 @@ final class PersonaPanel extends UiSection {
         addField(locFields, Lang.t("目标语言", "target language", "対象言語"),
                 hasPersona ? loc.replace("-", "_") : dash, langShown, langStatus,
                 hasPersona, false, openLocTz);
-        int tzStatus = !hasPersona ? -1 : comparison(tz, liveTz);
+        int tzStatus = !hasPersona
+                ? (nativeRestrictedEnv.startsWith("tz:") ? 0 : -1)
+                : comparison(tz, liveTz);
         addField(locFields, Lang.t("时区", "tz", "TZ"),
                 hasPersona ? tz : dash, liveTz, tzStatus,
                 hasPersona, false, openLocTz);
@@ -1501,7 +1509,7 @@ final class PersonaPanel extends UiSection {
         regionHero.addView(flagTv);
 
         TextView rNameTv = txt(busy ? busyText
-                : hasPersona ? r.dispName() : Lang.t("原机态", "Native", "端末のまま"),
+                : hasPersona ? r.dispName() : Lang.t("原机态 · 未选地区", "Native · No region", "端末のまま"),
                 12, busy ? AMBER : FG);
         rNameTv.setTypeface(Typeface.DEFAULT_BOLD);
         rNameTv.setSingleLine(true);
@@ -1601,8 +1609,18 @@ final class PersonaPanel extends UiSection {
             langTzVal = hasPersona ? (loc + " · " + tzShort) : Lang.t("基线时区", "Baseline TZ", "基準 TZ");
             langTzCol = DIM;
         } else if (!hasPersona) {
-            langTzVal = liveTz.isEmpty() ? dash : liveTz;
-            langTzCol = FG;
+            if (!nativeRestrictedEnv.isEmpty()) {
+                String tag = nativeRestrictedEnv.startsWith("locale:")
+                        ? nativeRestrictedEnv.substring(7)
+                        : nativeRestrictedEnv.startsWith("tz:")
+                                ? nativeRestrictedEnv.substring(3)
+                                : nativeRestrictedEnv;
+                langTzVal = tag + " · " + Lang.t("禁区", "banned", "制限国");
+                langTzCol = RED;
+            } else {
+                langTzVal = liveTz.isEmpty() ? dash : liveTz;
+                langTzCol = FG;
+            }
         } else if (locDrift) {
             langTzVal = Lang.t("偏差 · ", "Drift · ") + tzShort;
             langTzCol = AMBER;
@@ -2403,18 +2421,20 @@ final class PersonaPanel extends UiSection {
         }
         repaintSelf();
         EDIT_TX.execute(() -> {
-            final String script;
+            final String out;
             if (keepRealSim) {
-                EnvSession.Baseline base = EnvSession.baseline(this);
-                String[] origSim = base == null ? null
-                        : new String[]{base.simNum, base.simIso, base.simAlpha,
-                                base.simDisplay, String.valueOf(base.simSource)};
-                script = RootShell.restoreRealSimScript(regionActions.activeSub(), origSim);
+                RegionActions.Result rep = regionActions.repairSimResidue();
+                if (rep.needsPhoneReload) {
+                    PhoneReloadWatcher.runSync(rep.forcePhoneReloadOnRoot);
+                }
+                out = rep.output;
             } else {
-                script = RootShell.simOverrideScript(regionActions.activeSub(), op, r.iso, carrier);
+                int sub = regionActions.activeSub();
+                RegionActions.recordSubSnapshot(this, sub);
+                String script = RootShell.simOverrideScript(sub, op, r.iso, carrier);
+                out = RootShell.runCapture(script);
+                RootShell.observeCarrierDenial(out);
             }
-            String out = RootShell.runCapture(script);
-            RootShell.observeCarrierDenial(out);
             DeviceSignals.refresh();
             EnvSession.setSimSpoofed(this, !keepRealSim);
             com.walter.claudewilson.platform.Diag.info("perf",
@@ -2973,6 +2993,14 @@ final class PersonaPanel extends UiSection {
 
     boolean restrictedNativeSim() {
         return restrictedNativeSim;
+    }
+
+    String nativeSimIso() {
+        return nativeSimIso;
+    }
+
+    String nativeRestrictedEnv() {
+        return nativeRestrictedEnv;
     }
 
     /** True only when the target process itself reported this payload as live. */

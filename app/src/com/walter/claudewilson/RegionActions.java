@@ -38,18 +38,256 @@ final class RegionActions {
         }
         // MCC is the country of the card. The iso prop and the subscription's countryIso can be
         // stale (observed a China MCC next to "tw"); restoring such a pair would recreate the
-        // contradiction.
+        // contradiction. Also reject any contradicting stale carrier/display name (e.g. "SKT" on
+        // UK 23410) so a leftover persona label can never become the revert baseline.
         iso = mccIso(num, iso);
         String display = sub == null ? "" : sub[3];
         int source = -1;
         if (sub != null && sub[4] != null && sub[4].matches("\\d+")) {
             source = Integer.parseInt(sub[4]);
         }
+        try {
+            com.walter.claudewilson.model.Tables tables =
+                    com.walter.claudewilson.platform.TablesLoader.load(context);
+            String cleanAlpha = SimPolicy.cleanRestoreCarrierName(
+                    tables, num, alpha, sub == null ? "" : sub[2]);
+            if (!cleanAlpha.isEmpty() || !SimPolicy.detectSimContradiction(tables, num, "", alpha).isEmpty()) {
+                alpha = cleanAlpha;
+            }
+            if (!SimPolicy.detectSimContradiction(tables, num, "", display).isEmpty()) {
+                display = SimPolicy.cleanRestoreCarrierName(
+                        tables, num, "", sub == null ? "" : sub[2]);
+                source = 0;
+            }
+        } catch (Throwable ignored) {
+        }
         String targetLocale = appLocales(target == null ? null : target.packageName(), userId);
         String browserLocale = appLocales(RootShell.browserPackage(context), userId);
         EnvSession.captureBaseline(context, num, iso, alpha, display, source, active,
                 target == null ? TargetRegistry.CLAUDE.id() : target.id(), userId,
                 targetLocale, browserLocale);
+        if (active >= 0) {
+            EnvSession.recordTouchedSub(context, active, display, source);
+        }
+    }
+
+    /**
+     * Snapshots a subscription's clean display name into {@link EnvSession} before writing a
+     * CarrierConfig or display-name override onto it (including SIM swaps detected by
+     * {@link TelephonyReconciler}), so revert always knows every subscription ever touched.
+     */
+    static void recordSubSnapshot(Context ctx, int subId) {
+        if (ctx == null || subId < 0) {
+            return;
+        }
+        String cleanDisplay = "";
+        int source = 0;
+        try {
+            android.telephony.SubscriptionManager sm =
+                    ctx.getSystemService(android.telephony.SubscriptionManager.class);
+            List<android.telephony.SubscriptionInfo> list =
+                    sm == null ? null : allOrActiveSubscriptions(sm);
+            if (list != null) {
+                com.walter.claudewilson.model.Tables tables =
+                        com.walter.claudewilson.platform.TablesLoader.load(ctx);
+                for (android.telephony.SubscriptionInfo si : list) {
+                    if (si.getSubscriptionId() != subId) continue;
+                    String mcc = nn(si.getMccString());
+                    String mnc = nn(si.getMncString());
+                    String numeric = (!mcc.isEmpty() && !mnc.isEmpty()) ? mcc + mnc : "";
+                    String liveCar = cleanLocalizedCarrier(
+                            si.getCarrierName() == null ? "" : si.getCarrierName().toString());
+                    String liveDisp = cleanLocalizedCarrier(
+                            si.getDisplayName() == null ? "" : si.getDisplayName().toString());
+                    int rawSource = 0;
+                    try {
+                        java.lang.reflect.Method m = android.telephony.SubscriptionInfo.class
+                                .getMethod("getNameSource");
+                        rawSource = (Integer) m.invoke(si);
+                    } catch (Throwable ignored) {
+                    }
+                    String candidateDisp = (rawSource == CarrierCommands.nameSourceUserInput()
+                            && !liveCar.isEmpty() && !liveDisp.equals(liveCar))
+                            ? liveCar : liveDisp;
+                    cleanDisplay = SimPolicy.cleanRestoreCarrierName(
+                            tables, numeric, candidateDisp, liveCar);
+                    source = (!cleanDisplay.isEmpty() && cleanDisplay.equals(liveDisp))
+                            ? rawSource : 0;
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        EnvSession.recordTouchedSub(ctx, subId, cleanDisplay, source);
+    }
+
+    /** True when {@code subId} is currently mounted in an active SIM slot. */
+    boolean isSubActive(int subId) {
+        if (subId < 0) return false;
+        try {
+            android.telephony.SubscriptionManager sm =
+                    context.getSystemService(android.telephony.SubscriptionManager.class);
+            List<android.telephony.SubscriptionInfo> active =
+                    sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (active != null) {
+                for (android.telephony.SubscriptionInfo si : active) {
+                    if (si.getSubscriptionId() == subId) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * Collects every subscription that must have its CarrierConfig cleared and/or its display name
+     * restored: the union of all currently active SIMs, {@code baseline.sub}, and every
+     * {@code touched_subs} entry ever written during the session.
+     */
+    List<RootShell.SubRestore> buildRestoreTargets(EnvSession.Baseline b, boolean repairAllActive) {
+        List<RootShell.SubRestore> out = new ArrayList<RootShell.SubRestore>();
+        java.util.LinkedHashSet<Integer> seen = new java.util.LinkedHashSet<Integer>();
+        java.util.LinkedHashSet<Integer> touched = new java.util.LinkedHashSet<Integer>(
+                EnvSession.touchedSubs(context));
+        if (b != null && b.sub >= 0) {
+            touched.add(b.sub);
+        }
+        com.walter.claudewilson.model.Tables tables =
+                com.walter.claudewilson.platform.TablesLoader.load(context);
+        try {
+            android.telephony.SubscriptionManager sm =
+                    context.getSystemService(android.telephony.SubscriptionManager.class);
+            List<android.telephony.SubscriptionInfo> active =
+                    sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (active != null) {
+                for (android.telephony.SubscriptionInfo si : active) {
+                    int id = si.getSubscriptionId();
+                    seen.add(id);
+                    String mcc = nn(si.getMccString());
+                    String mnc = nn(si.getMncString());
+                    String numeric = (!mcc.isEmpty() && !mnc.isEmpty()) ? mcc + mnc : "";
+                    String liveCar = cleanLocalizedCarrier(
+                            si.getCarrierName() == null ? "" : si.getCarrierName().toString());
+                    String liveDisp = cleanLocalizedCarrier(
+                            si.getDisplayName() == null ? "" : si.getDisplayName().toString());
+                    boolean contradicts = !SimPolicy.detectSimContradiction(
+                            tables, numeric, "", liveDisp).isEmpty();
+                    boolean wasTouched = touched.contains(id);
+                    String restoreName = "";
+                    int restoreSrc = 0;
+                    if (wasTouched || contradicts || repairAllActive) {
+                        String saved = (b != null && b.sub == id
+                                && b.simDisplay != null && !b.simDisplay.isEmpty())
+                                ? b.simDisplay
+                                : EnvSession.savedSubDisplay(context, id);
+                        int savedSrc = (b != null && b.sub == id && b.simSource >= 0)
+                                ? b.simSource
+                                : EnvSession.savedSubSource(context, id);
+                        String cleanName = SimPolicy.cleanRestoreCarrierName(
+                                tables, numeric, saved, liveCar);
+                        if (!cleanName.isEmpty()
+                                && (wasTouched || contradicts || !cleanName.equals(liveDisp))) {
+                            restoreName = cleanName;
+                            restoreSrc = (cleanName.equals(saved) && savedSrc >= 0) ? savedSrc : 0;
+                        }
+                    }
+                    out.add(new RootShell.SubRestore(id, restoreName, restoreSrc));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        for (int id : touched) {
+            if (id < 0 || seen.contains(id)) continue;
+            seen.add(id);
+            String saved = (b != null && b.sub == id
+                    && b.simDisplay != null && !b.simDisplay.isEmpty())
+                    ? b.simDisplay
+                    : EnvSession.savedSubDisplay(context, id);
+            int savedSrc = (b != null && b.sub == id && b.simSource >= 0)
+                    ? b.simSource
+                    : EnvSession.savedSubSource(context, id);
+            out.add(new RootShell.SubRestore(id, saved == null ? "" : saved, savedSrc));
+        }
+        return out;
+    }
+
+    /**
+     * Builds exact per-slot comma-separated {@code gsm.sim.operator.*} values ({numeric, iso, alpha})
+     * from the currently active physical SIMs so revert/repair never writes an ejected SIM's MCC
+     * onto a different active slot.
+     */
+    String[] activeSlotSimProps(EnvSession.Baseline b) {
+        try {
+            android.telephony.SubscriptionManager sm =
+                    context.getSystemService(android.telephony.SubscriptionManager.class);
+            List<android.telephony.SubscriptionInfo> active =
+                    sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (active == null || active.isEmpty()) {
+                return null;
+            }
+            com.walter.claudewilson.model.Tables tables =
+                    com.walter.claudewilson.platform.TablesLoader.load(context);
+            String curNumProp = nn(DeviceSignals.getprop("gsm.sim.operator.numeric"));
+            int slotCount = curNumProp.isEmpty() ? 1 : curNumProp.split(",", -1).length;
+            int n = active.size();
+            int[] slots = new int[n];
+            String[] nums = new String[n];
+            String[] isos = new String[n];
+            String[] alphas = new String[n];
+            int count = 0;
+            for (android.telephony.SubscriptionInfo si : active) {
+                int slot = si.getSimSlotIndex();
+                if (slot < 0) continue;
+                if (slot + 1 > slotCount) slotCount = slot + 1;
+                String mcc = nn(si.getMccString());
+                String mnc = nn(si.getMncString());
+                String numeric = (!mcc.isEmpty() && !mnc.isEmpty()) ? mcc + mnc : "";
+                if (numeric.isEmpty()) continue;
+                String iso = mccIso(numeric, nn(si.getCountryIso()));
+                String savedAlpha = (b != null && b.sub == si.getSubscriptionId())
+                        ? b.simAlpha : EnvSession.savedSubDisplay(context, si.getSubscriptionId());
+                String liveCar = cleanLocalizedCarrier(
+                        si.getCarrierName() == null ? "" : si.getCarrierName().toString());
+                String alpha = SimPolicy.cleanRestoreCarrierName(
+                        tables, numeric, savedAlpha, liveCar);
+                slots[count] = slot;
+                nums[count] = numeric;
+                isos[count] = iso;
+                alphas[count] = alpha;
+                count++;
+            }
+            if (count == 0) {
+                return null;
+            }
+            int[] trimSlots = java.util.Arrays.copyOf(slots, count);
+            String[] trimNums = java.util.Arrays.copyOf(nums, count);
+            String[] trimIsos = java.util.Arrays.copyOf(isos, count);
+            String[] trimAlphas = java.util.Arrays.copyOf(alphas, count);
+            return new String[]{
+                    SimPolicy.formatSlotList(slotCount, trimSlots, trimNums),
+                    SimPolicy.formatSlotList(slotCount, trimSlots, trimIsos),
+                    SimPolicy.formatSlotList(slotCount, trimSlots, trimAlphas)
+            };
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Standalone one-tap SIM residue repair for native / preserve-SIM contradictions. */
+    Result repairSimResidue() {
+        EnvSession.Baseline base = EnvSession.baseline(context);
+        List<RootShell.SubRestore> targets = buildRestoreTargets(base, true);
+        String[] slotProps = activeSlotSimProps(base);
+        com.walter.claudewilson.model.Outcome res =
+                RootShell.repairSimResidue(targets, slotProps);
+        boolean root = RootShell.rootReady();
+        boolean orphanOverride = res.ok() && RootShell.hasResidualCarrierConfigOverride();
+        boolean needsReload = res.ok() && (orphanOverride || (!root && !targets.isEmpty()
+                && !res.skippedSteps().contains("carrier-clear")));
+        return new Result(res.output() + (orphanOverride ? "\nORPHAN_CC:reload" : ""),
+                false, res.ok(), needsReload, orphanOverride);
     }
 
     /** Per-app locale list, or "" when the app follows the system. */
@@ -343,11 +581,16 @@ final class RegionActions {
             }
             String revertTargetPkg = target != null
                     ? target.packageName() : Targets.current().packageName();
+            EnvSession.Baseline baseline = EnvSession.baseline(context);
+            List<RootShell.SubRestore> allSubs = buildRestoreTargets(baseline, false);
+            String[] slotProps = activeSlotSimProps(baseline);
             com.walter.claudewilson.model.Outcome res =
                     RootShell.revert(sub, zone, auto, sim,
                             RootShell.browserPackage(context),
                             revertTargetPkg,
-                            userId);
+                            userId,
+                            allSubs,
+                            slotProps);
             boolean root = RootShell.rootReady();
             boolean aidFailed = false;
             boolean fwmuFailed = false;
@@ -355,7 +598,6 @@ final class RegionActions {
             String aid = "";
             String fwmu = "";
             String localeOut = "";
-            EnvSession.Baseline baseline = EnvSession.baseline(context);
             if (baseline != null) {
                 String targetPkg = target == null ? null : target.packageName();
                 // Empty baseline locales were already cleared by RootShell.revert(); only restore
@@ -402,15 +644,22 @@ final class RegionActions {
                 fwmu = "SKIP:fwmu needs-root";
             }
             boolean ok = res.ok() && !aidFailed && !fwmuFailed && !localeFailed;
+            // Detect orphaned in-memory mOverrideConfigs left on an inactive/ejected phoneId
+            // (where overrideConfig(inactiveSubId, null) silently no-ops). Restarting
+            // com.android.phone drops all non-persistent overrides across every phone slot.
+            boolean orphanOverride = ok && RootShell.hasResidualCarrierConfigOverride();
             // Only a carrier override that was actually cleared needs the phone process to
             // re-read the card. A ROM that denies shell `overrideConfig` skips both the apply and
             // the clear, so resetting must not restart telephony for nothing.
-            boolean needsPhoneReload = res.ok() && !root && sub >= 0
-                    && !res.skippedSteps().contains("carrier-clear");
+            boolean needsPhoneReload = orphanOverride
+                    || (res.ok() && !root && (!allSubs.isEmpty() || sub >= 0)
+                            && !res.skippedSteps().contains("carrier-clear"));
             String output = res.output() + (localeOut.isEmpty() ? "" : "\n" + localeOut)
                     + (aid.isEmpty() ? "" : "\n" + aid)
-                    + (fwmu.isEmpty() ? "" : "\n" + fwmu);
-            return new Result(output, aid.contains("aid-restored:"), ok, needsPhoneReload);
+                    + (fwmu.isEmpty() ? "" : "\n" + fwmu)
+                    + (orphanOverride ? "\nORPHAN_CC:reload" : "");
+            return new Result(output, aid.contains("aid-restored:"), ok, needsPhoneReload,
+                    orphanOverride);
         }
 
         void clearBackup() {
@@ -428,11 +677,18 @@ final class RegionActions {
         final boolean aidRestored;
         /** False when any step reported a failure; the caller keeps its backup in that case. */
         final boolean ok;
-        /** Shell channel only: the caller should let the phone process re-read the card. */
+        /** True when telephony should restart to drop overrides and re-read physical SIM(s). */
         final boolean needsPhoneReload;
+        /** True when an orphaned CarrierConfig override persists even on a root channel. */
+        final boolean forcePhoneReloadOnRoot;
         Result(String output, boolean aidRestored, boolean ok, boolean needsPhoneReload) {
+            this(output, aidRestored, ok, needsPhoneReload, false);
+        }
+        Result(String output, boolean aidRestored, boolean ok, boolean needsPhoneReload,
+               boolean forcePhoneReloadOnRoot) {
             this.output = output; this.aidRestored = aidRestored; this.ok = ok;
             this.needsPhoneReload = needsPhoneReload;
+            this.forcePhoneReloadOnRoot = forcePhoneReloadOnRoot;
         }
     }
 

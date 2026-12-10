@@ -32,8 +32,19 @@ final class PhoneReloadWatcher {
      * {@code gsm.sim.operator.*} after the process has actually re-read the physical card.
      */
     static void runSync() {
+        runSync(false);
+    }
+
+    /**
+     * Runs the phone reload synchronously. When {@code forceOnRoot} is true, reloads even on the
+     * root channel — used ONLY when an orphaned in-memory {@code CarrierConfigLoader} override
+     * persists on an inactive/ejected phoneId where {@code overrideConfig(subId, null)} cannot
+     * reach it.
+     */
+    static void runSync(boolean forceOnRoot) {
         synchronized (LOCK) {
-            if (RootShell.state() != RootShell.ST_READY || RootShell.rootReady()) {
+            if (RootShell.state() != RootShell.ST_READY
+                    || (!forceOnRoot && RootShell.rootReady())) {
                 return;
             }
             if (running) {
@@ -44,7 +55,7 @@ final class PhoneReloadWatcher {
             running = true;
         }
         try {
-            String out = RootShell.run(script(), 512, 20000L);
+            String out = RootShell.run(script(), 512, 22000L);
             Diag.info("phone-reload", out);
         } finally {
             running = false;
@@ -119,10 +130,13 @@ final class PhoneReloadWatcher {
                 + "new=$(pidof com.android.phone); "
                 + "if [ -n \"$new\" ] && [ \"$new\" != \"$old\" ]; then break; fi; "
                 + "sleep 0.1; i=$((i+1)); done; "
-                + "j=0; while [ $j -lt 80 ]; do "
-                + "a=$(getprop gsm.sim.operator.alpha); "
-                + "if [ -n \"$a\" ]; then break; fi; "
+                + "j=0; while [ $j -lt 60 ]; do "
+                + "s=$(getprop gsm.sim.state); "
+                + "n=$(getprop gsm.sim.operator.numeric); "
+                + "case \"$s\" in *LOADED*|*ABSENT*) "
+                + "if [ -n \"$n\" ] || [ \"$s\" = \"ABSENT\" ] || [ \"$s\" = \"ABSENT,ABSENT\" ]; then break; fi;; esac; "
                 + "sleep 0.1; j=$((j+1)); done; "
-                + "echo PHONE_RELOADED pid=$new alpha=$a";
+                + "sleep 0.5; "
+                + "echo PHONE_RELOADED pid=$new state=$s num=$n";
     }
 }

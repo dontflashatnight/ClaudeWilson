@@ -196,6 +196,30 @@ final class SystemBuild {
     }
 
     /**
+     * Writes exact per-slot comma-separated SIM operator values (e.g. {@code ",23410"} for
+     * slot 0 absent + slot 1 active) via {@code resetprop}, without overwriting empty slots or
+     * clobbering another active SIM with an ejected card's values.
+     */
+    static String simSlotScript(String numList, String isoList, String alphaList) {
+        StringBuilder sh = new StringBuilder();
+        sh.append(RP).append('\n');
+        writeOrDelete(sh, "gsm.sim.operator.numeric", numList);
+        writeOrDelete(sh, "gsm.sim.operator.iso-country", isoList);
+        writeOrDelete(sh, "gsm.sim.operator.alpha", alphaList);
+        sh.append("true\n");
+        return sh.toString();
+    }
+
+    private static void writeOrDelete(StringBuilder sh, String key, String value) {
+        if (value == null || value.replace(",", "").trim().isEmpty()) {
+            sh.append("$RP --delete ").append(ShellQuote.quote(key)).append(" 2>/dev/null || true\n");
+        } else {
+            sh.append("$RP ").append(ShellQuote.quote(key)).append(' ')
+                    .append(ShellQuote.quote(value)).append('\n');
+        }
+    }
+
+    /**
      * Display name only. Vendor SIM managers cache {@code gsm.sim.operator.alpha} as the
      * subscription label; the numeric MCC/MNC and country stay untouched so data-APN lookup is
      * unaffected.

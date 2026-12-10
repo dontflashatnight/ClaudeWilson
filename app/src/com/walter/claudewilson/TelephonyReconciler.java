@@ -79,6 +79,11 @@ final class TelephonyReconciler {
         }
     }
 
+    /** Cancels any pending scheduled verification/reassert immediately (e.g. before revert). */
+    void cancel() {
+        generation.incrementAndGet();
+    }
+
     void close() {
         closed = true;
         generation.incrementAndGet();
@@ -87,6 +92,9 @@ final class TelephonyReconciler {
 
     private void reconcile(int token, int attempt, boolean verify) {
         if (closed || token != generation.get()) {
+            return;
+        }
+        if (!EnvSession.ACTIVE.equals(EnvSession.phase(context))) {
             return;
         }
         Desired d;
@@ -142,6 +150,7 @@ final class TelephonyReconciler {
             boolean match = same(d.iso, shellSimIso());
             boolean wrote = false;
             if (!match) {
+                RegionActions.recordSubSnapshot(context, d.sub);
                 String out = RootShell.runCapture(RootShell.simReassertScript(
                         d.sub, d.iso, d.carrier == null ? "" : d.carrier));
                 RootShell.observeCarrierDenial(out);
@@ -170,7 +179,8 @@ final class TelephonyReconciler {
         if (!match) {
             if (!simMatch && d.sub >= 0) {
                 // The props can be right while the carrier-config override was lost in a phone
-                // restart. Re-assert that surface before filling the property list.
+                // restart. Record the subscription before touching it so revert can always undo it.
+                RegionActions.recordSubSnapshot(context, d.sub);
                 RootShell.runCapture(RootShell.simReassertScript(
                         d.sub, d.iso, d.carrier == null ? "" : d.carrier));
             }

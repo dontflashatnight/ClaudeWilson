@@ -568,6 +568,19 @@ public final class RootShell {
         return Outcome.of(output, command.stepNames());
     }
 
+    /** Per-subscription revert/repair instruction (clear CarrierConfig + optionally restore name). */
+    static final class SubRestore {
+        final int subId;
+        final String restoreName;
+        final int restoreSource;
+
+        SubRestore(int subId, String restoreName, int restoreSource) {
+            this.subId = subId;
+            this.restoreName = restoreName == null ? "" : restoreName;
+            this.restoreSource = restoreSource;
+        }
+    }
+
     /**
      * Undo: drop the carrier override, restore the original timezone (auto detection alone will
      * not recompute a zone until a network signal arrives), and clear the per-app locale override
@@ -576,6 +589,14 @@ public final class RootShell {
     public static Outcome revert(int sub, String origTz, int autoFlag,
                                  String[] origSim, String browserPkg, String targetPkg,
                                  String userId) {
+        return revert(sub, origTz, autoFlag, origSim, browserPkg, targetPkg, userId, null, null);
+    }
+
+    public static Outcome revert(int sub, String origTz, int autoFlag,
+                                 String[] origSim, String browserPkg, String targetPkg,
+                                 String userId,
+                                 java.util.List<SubRestore> allSubs,
+                                 String[] activeSlotProps) {
         boolean root = rootReady();
         String userOpt = userId != null && ShellQuote.numeric(userId) && !"0".equals(userId)
                 ? " --user " + userId : "";
@@ -597,60 +618,37 @@ public final class RootShell {
                                 + " --locales empty) || echo SKIP:locale-browser-reset");
             }
         }
-        if (sub >= 0) {
+        java.util.List<SubRestore> targets = resolveSubTargets(sub, origSim, allSubs);
+        if (!targets.isEmpty() || (activeSlotProps != null && activeSlotProps.length >= 3)) {
             boolean keepReal = preservesMobileData();
             if (keepReal) {
                 // Restore the card's own SIM operator trio before the carrier-config change
                 // below. That change makes telephony reconnect, and the reconnect must resolve
                 // the real APN, not one keyed by a leftover persona value.
                 command.step("sim-real", root
-                        ? simRealStep(origSim) : "echo SKIP:sim-real no-root");
+                        ? simRestoreStep(origSim, activeSlotProps) : "echo SKIP:sim-real no-root");
             }
-            String restoreName = origSim != null && origSim.length > 3
-                    && origSim[3] != null && !origSim[3].isEmpty()
-                    ? origSim[3]
-                    : origSim != null && origSim.length > 2 ? origSim[2] : "";
-            int source = -1;
-            if (origSim != null && origSim.length > 4 && origSim[4] != null
-                    && origSim[4].matches("\\d+")) {
-                source = Integer.parseInt(origSim[4]);
+            if (!targets.isEmpty()) {
+                appendCarrierRestoreSteps(command, root, targets);
             }
-            if (root) {
-                StringBuilder batch = new StringBuilder();
-                batch.append("app_process -Djava.class.path=$APK /system/bin ").append(BRIDGE)
-                        .append(" batch ccclear ").append(sub);
-                if (!restoreName.isEmpty()) {
-                    batch.append(" -- subname ").append(sub).append(' ')
-                            .append(ShellQuote.quote(restoreName)).append(' ').append(source);
-                }
-                if (!simopApiAbsent) {
-                    batch.append(" -- simop ").append(sub).append(" - -");
-                }
-                command.step("carrier-clear", batch.toString());
-            } else {
-                command.step("carrier-clear", carrierClearStep(sub));
-                if (!restoreName.isEmpty()) {
-                    command.step("carrier-name-restore", subnameStep(sub, restoreName, source));
-                }
-            }
-            if (root) {
-                if (!keepReal) {
-                    if (origSim != null && origSim[0] != null && !origSim[0].isEmpty()) {
-                        command.step("sim-props-restore",
-                                "setprop gsm.sim.operator.numeric "
-                                        + ShellQuote.quote(origSim[0])
-                                        + " && setprop gsm.sim.operator.iso-country "
-                                        + ShellQuote.quote(origSim[1])
-                                        + " && setprop gsm.sim.operator.alpha "
-                                        + ShellQuote.quote(origSim[2]));
-                    } else {
-                        command.step("sim-props-clear",
-                                "if command -v resetprop >/dev/null 2>&1; then"
-                                        + " resetprop --delete gsm.sim.operator.numeric;"
-                                        + " resetprop --delete gsm.sim.operator.iso-country;"
-                                        + " resetprop --delete gsm.sim.operator.alpha;"
-                                        + " else echo SKIP:sim-props-clear; fi");
-                    }
+            if (root && !keepReal) {
+                if (activeSlotProps != null && activeSlotProps.length >= 3) {
+                    command.step("sim-props-restore", "sh -c " + ShellQuote.quote(
+                            SystemBuild.simSlotScript(
+                                    activeSlotProps[0], activeSlotProps[1], activeSlotProps[2])));
+                } else if (origSim != null && origSim[0] != null && !origSim[0].isEmpty()) {
+                    command.step("sim-props-restore", "sh -c " + ShellQuote.quote(
+                            SystemBuild.simSlotScript(
+                                    origSim[0],
+                                    origSim.length > 1 && origSim[1] != null ? origSim[1] : "",
+                                    origSim.length > 2 && origSim[2] != null ? origSim[2] : "")));
+                } else {
+                    command.step("sim-props-clear",
+                            "if command -v resetprop >/dev/null 2>&1; then"
+                                    + " resetprop --delete gsm.sim.operator.numeric;"
+                                    + " resetprop --delete gsm.sim.operator.iso-country;"
+                                    + " resetprop --delete gsm.sim.operator.alpha;"
+                                    + " else echo SKIP:sim-props-clear; fi");
                 }
             }
         }
@@ -667,6 +665,119 @@ public final class RootShell {
             simopApiAbsent = true;
         }
         return Outcome.of(output, command.stepNames());
+    }
+
+    /**
+     * Standalone SIM residue repair: drops stale CarrierConfig overrides across all active/touched
+     * subscriptions, restores contradicting display names, and resets per-slot {@code gsm.sim.*}
+     * to match the physical card(s).
+     */
+    static Outcome repairSimResidue(java.util.List<SubRestore> targets, String[] activeSlotProps) {
+        boolean root = rootReady();
+        Command command = Command.sh().raw(apkAssign());
+        boolean keepReal = preservesMobileData();
+        if (keepReal && root && activeSlotProps != null && activeSlotProps.length >= 3) {
+            command.step("sim-real", "sh -c " + ShellQuote.quote(
+                    SystemBuild.simSlotScript(
+                            activeSlotProps[0], activeSlotProps[1], activeSlotProps[2])));
+        }
+        if (targets != null && !targets.isEmpty()) {
+            appendCarrierRestoreSteps(command, root, targets);
+        }
+        if (root && !keepReal && activeSlotProps != null && activeSlotProps.length >= 3) {
+            command.step("sim-props-restore", "sh -c " + ShellQuote.quote(
+                    SystemBuild.simSlotScript(
+                            activeSlotProps[0], activeSlotProps[1], activeSlotProps[2])));
+        }
+        String output = run(command.done("SIMREPAIR:DONE").build());
+        observeCarrierDenial(output);
+        if (output.contains("SKIP:simop") && output.contains("api-absent")) {
+            simopApiAbsent = true;
+        }
+        return Outcome.of(output, command.stepNames());
+    }
+
+    /**
+     * Checks live {@code dumpsys carrier_config} for any leftover non-empty
+     * {@code mOverrideConfigs} / {@code mPersistentOverrideConfigs} across all phone slots
+     * (including empty slots whose previously spoofed SIM was ejected before revert).
+     */
+    static boolean hasResidualCarrierConfigOverride() {
+        if (!shellReady()) {
+            return false;
+        }
+        String out = run(
+                "dumpsys carrier_config 2>/dev/null | grep -E "
+                        + "'Phone Id =|mOverrideConfigs|mPersistentOverrideConfigs"
+                        + "|Default Values|mNoSimConfig|mNumPhones"
+                        + "|carrier_name_override_bool|carrier_name_string"
+                        + "|sim_country_iso_override_string'",
+                8192, 6000L);
+        return com.walter.claudewilson.model.SimPolicy.hasCarrierConfigOverride(out);
+    }
+
+    private static java.util.List<SubRestore> resolveSubTargets(
+            int sub, String[] origSim, java.util.List<SubRestore> allSubs) {
+        if (allSubs != null && !allSubs.isEmpty()) {
+            return allSubs;
+        }
+        java.util.List<SubRestore> out = new java.util.ArrayList<SubRestore>();
+        if (sub < 0) {
+            return out;
+        }
+        String restoreName = origSim != null && origSim.length > 3
+                && origSim[3] != null && !origSim[3].isEmpty()
+                ? origSim[3]
+                : origSim != null && origSim.length > 2 ? origSim[2] : "";
+        int source = -1;
+        if (origSim != null && origSim.length > 4 && origSim[4] != null
+                && origSim[4].matches("\\d+")) {
+            source = Integer.parseInt(origSim[4]);
+        }
+        out.add(new SubRestore(sub, restoreName, source));
+        return out;
+    }
+
+    private static void appendCarrierRestoreSteps(Command command, boolean root,
+                                                  java.util.List<SubRestore> targets) {
+        if (root) {
+            StringBuilder batch = new StringBuilder();
+            batch.append("app_process -Djava.class.path=$APK /system/bin ").append(BRIDGE)
+                    .append(" batch");
+            boolean first = true;
+            for (SubRestore t : targets) {
+                if (!first) batch.append(" --");
+                first = false;
+                batch.append(" ccclear ").append(t.subId);
+                if (!t.restoreName.isEmpty()) {
+                    batch.append(" -- subname ").append(t.subId).append(' ')
+                            .append(ShellQuote.quote(t.restoreName)).append(' ')
+                            .append(t.restoreSource);
+                }
+                if (!simopApiAbsent) {
+                    batch.append(" -- simop ").append(t.subId).append(" - -");
+                }
+            }
+            command.step("carrier-clear", batch.toString());
+        } else {
+            for (int i = 0; i < targets.size(); i++) {
+                SubRestore t = targets.get(i);
+                String sfx = i == 0 ? "" : "-" + t.subId;
+                command.step("carrier-clear" + sfx, carrierClearStep(t.subId));
+                if (!t.restoreName.isEmpty()) {
+                    command.step("carrier-name-restore" + sfx,
+                            subnameStep(t.subId, t.restoreName, t.restoreSource));
+                }
+            }
+        }
+    }
+
+    private static String simRestoreStep(String[] origSim, String[] activeSlotProps) {
+        if (activeSlotProps != null && activeSlotProps.length >= 3) {
+            return "sh -c " + ShellQuote.quote(SystemBuild.simSlotScript(
+                    activeSlotProps[0], activeSlotProps[1], activeSlotProps[2]));
+        }
+        return simRealStep(origSim);
     }
 
     private static volatile boolean simopApiAbsent;

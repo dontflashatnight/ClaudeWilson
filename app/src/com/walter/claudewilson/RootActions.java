@@ -16,11 +16,11 @@ final class RootActions {
     RootActions(Context context) { this.context = context.getApplicationContext(); }
 
     /**
-     * Opens the system SIM manager.
+     * Opens the system SIM manager across vendor ROMs (Samsung One UI) and AOSP / LineageOS.
      *
-     * <p>{@code android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS} resolves to the vendor's SIM
-     * manager on One UI; the network-operator screen is the fallback on builds without that
-     * activity.
+     * <p>On One UI {@code MANAGE_ALL_SIM_PROFILES_SETTINGS} resolves to Samsung's telephony UI;
+     * on AOSP / LineageOS 13-15 that action either fails to resolve or has no eUICC LPA, while
+     * {@code com.android.settings/.Settings$MobileNetworkListActivity} opens the native SIMs list.
      */
     static void openSimManager() {
         openSimManager(null);
@@ -28,20 +28,78 @@ final class RootActions {
 
     static void openSimManager(Context context) {
         if (RootShell.shellReady()) {
-            String out = RootShell.run(
-                    "am start -a android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS 2>&1");
-            if (out == null || out.contains("Error") || out.contains("does not exist")
-                    || out.contains("Exception")) {
-                RootShell.run("am start -a android.settings.NETWORK_OPERATOR_SETTINGS");
+            String selfPkg = context != null ? context.getPackageName() : "com.walter.claudewilson";
+            if (!ShellQuote.packageName(selfPkg)) {
+                selfPkg = "com.walter.claudewilson";
             }
-            return;
+            // Vendor ROMs (Samsung One UI): MANAGE_ALL_SIM_PROFILES_SETTINGS resolves outside
+            // com.android.settings and opens the vendor SIM manager directly.
+            // AOSP / LineageOS: when Airplane Mode is ON, SIM management pages are disabled and
+            // SpaActivity immediately self-finishes, so degrade to WIRELESS_SETTINGS (Network &
+            // internet). When Airplane Mode is OFF, go directly to the SIM manager first and fall
+            // back to WIRELESS_SETTINGS only if the activity fails or bounces back to self.
+            String cmd = "try_start() { "
+                    + "OUT=$(am start -W --user 0 \"$@\" 2>&1); "
+                    + "case \"$OUT\" in *Error*|*Exception*|*'does not exist'*|*'not started'*) return 1 ;; esac; "
+                    + "echo \"$OUT\" | grep -q 'Starting:' || return 1; "
+                    + "return 0; }; "
+                    + "try_sim_direct() { "
+                    + "try_start \"$@\" || return 1; "
+                    + "sleep 0.45; "
+                    + "TOP=$(dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity'); "
+                    + "case \"$TOP\" in *\"" + selfPkg + "\"*) return 1 ;; esac; "
+                    + "echo 'SIM_OPEN_OK'; return 0; }; "
+                    + "RES=$(cmd package resolve-activity --brief -a android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS 2>/dev/null | tail -n 1); "
+                    + "if [ -n \"$RES\" ] && echo \"$RES\" | grep -q '/' && ! echo \"$RES\" | grep -q '^com\\.android\\.settings/'; then "
+                    + "  try_start -a android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS && echo 'SIM_OPEN_OK' && exit 0; "
+                    + "fi; "
+                    + "AIR=$(settings get global airplane_mode_on 2>/dev/null | tr -d '\\r\\n'); "
+                    + "if [ \"$AIR\" != \"1\" ]; then "
+                    + "  try_sim_direct -a android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS && exit 0; "
+                    + "  try_sim_direct -n com.android.settings/.Settings\\$MobileNetworkListActivity && exit 0; "
+                    + "fi; "
+                    + "try_start -a android.settings.WIRELESS_SETTINGS && echo 'SIM_OPEN_OK' && exit 0; "
+                    + "try_start -a android.settings.DATA_ROAMING_SETTINGS && echo 'SIM_OPEN_OK' && exit 0; "
+                    + "try_start -a android.settings.NETWORK_OPERATOR_SETTINGS && echo 'SIM_OPEN_OK' && exit 0; "
+                    + "try_start -a android.settings.SETTINGS && echo 'SIM_OPEN_OK' && exit 0; "
+                    + "exit 1";
+            String out = RootShell.run(cmd, 512, 8000L);
+            if (out != null && out.contains("SIM_OPEN_OK")) {
+                return;
+            }
         }
         if (context == null) return;
-        for (String action : new String[]{
-                "android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS",
-                android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS}) {
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        boolean airplane = false;
+        try {
+            airplane = android.provider.Settings.Global.getInt(context.getContentResolver(),
+                    android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        } catch (Throwable ignored) {
+        }
+        android.content.Intent simProfiles =
+                new android.content.Intent("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS");
+        android.content.pm.ResolveInfo ri = pm == null ? null : pm.resolveActivity(simProfiles, 0);
+        boolean vendorSimNonAosp = ri != null && ri.activityInfo != null
+                && ri.activityInfo.packageName != null
+                && !"com.android.settings".equals(ri.activityInfo.packageName);
+        java.util.List<android.content.Intent> intents = new java.util.ArrayList<android.content.Intent>();
+        if (vendorSimNonAosp || !airplane) {
+            intents.add(simProfiles);
+        }
+        if (!vendorSimNonAosp && !airplane) {
+            intents.add(new android.content.Intent().setClassName(
+                    "com.android.settings",
+                    "com.android.settings.Settings$MobileNetworkListActivity"));
+        }
+        intents.add(new android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS));
+        intents.add(new android.content.Intent(android.provider.Settings.ACTION_DATA_ROAMING_SETTINGS));
+        intents.add(new android.content.Intent(android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS));
+        intents.add(new android.content.Intent(android.provider.Settings.ACTION_SETTINGS));
+        for (android.content.Intent intent : intents) {
             try {
-                android.content.Intent intent = new android.content.Intent(action);
+                if (pm != null && intent.resolveActivity(pm) == null) {
+                    continue;
+                }
                 intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(intent);
                 return;

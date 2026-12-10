@@ -255,11 +255,82 @@ final class EnvSession {
                 .putBoolean("act_applied", ok).commit();
     }
 
+    private static final String TOUCHED_SUBS = "touched_subs";
+    private static final String SUB_DISP_PREFIX = "sub_disp_";
+    private static final String SUB_SRC_PREFIX = "sub_src_";
+
+    /**
+     * Records every subscription ever modified during a persona session (initial apply, manual
+     * carrier edit, or TelephonyReconciler reassert after a SIM swap) alongside its pre-spoof
+     * display name so revert can clean every touched subscription instead of only {@code base_sub}.
+     */
+    static void recordTouchedSub(Context context, int subId, String displayName, int nameSource) {
+        if (subId < 0) {
+            return;
+        }
+        migrate(context);
+        SharedPreferences p = prefs(context);
+        String cur = p.getString(TOUCHED_SUBS, "");
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<String>();
+        if (cur != null && !cur.isEmpty()) {
+            for (String tok : cur.split(",")) {
+                String t = tok.trim();
+                if (t.matches("\\d+")) {
+                    set.add(t);
+                }
+            }
+        }
+        String key = String.valueOf(subId);
+        set.add(key);
+        StringBuilder joined = new StringBuilder();
+        for (String id : set) {
+            if (joined.length() > 0) joined.append(',');
+            joined.append(id);
+        }
+        SharedPreferences.Editor e = p.edit().putString(TOUCHED_SUBS, joined.toString());
+        String dispKey = SUB_DISP_PREFIX + subId;
+        if (!p.contains(dispKey) && displayName != null && !displayName.trim().isEmpty()) {
+            e.putString(dispKey, displayName.trim());
+            e.putInt(SUB_SRC_PREFIX + subId, nameSource);
+        }
+        e.commit();
+    }
+
+    static java.util.List<Integer> touchedSubs(Context context) {
+        migrate(context);
+        String cur = prefs(context).getString(TOUCHED_SUBS, "");
+        java.util.List<Integer> out = new java.util.ArrayList<Integer>();
+        if (cur == null || cur.isEmpty()) {
+            return out;
+        }
+        for (String tok : cur.split(",")) {
+            String t = tok.trim();
+            if (t.matches("\\d+")) {
+                try {
+                    out.add(Integer.parseInt(t));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return out;
+    }
+
+    static String savedSubDisplay(Context context, int subId) {
+        migrate(context);
+        return prefs(context).getString(SUB_DISP_PREFIX + subId, "");
+    }
+
+    static int savedSubSource(Context context, int subId) {
+        migrate(context);
+        return prefs(context).getInt(SUB_SRC_PREFIX + subId, -1);
+    }
+
     static void finishRevert(Context context, long token, boolean ok) {
         if (!isCurrent(context, token)) {
             return;
         }
-        SharedPreferences.Editor editor = prefs(context).edit()
+        SharedPreferences p = prefs(context);
+        SharedPreferences.Editor editor = p.edit()
                 .putString(PHASE, ok ? OFF : PARTIAL);
         if (ok) {
             // The next region starts from whatever the device looks like then, not from a
@@ -269,7 +340,13 @@ final class EnvSession {
                     .remove("base_sim_display").remove("base_sim_source")
                     .remove("base_sub").remove("base_target").remove("base_user")
                     .remove("act_user").remove("act_iso").remove("act_zone").remove("act_locale")
-                    .remove("act_applied").remove("act_sim_spoofed");
+                    .remove("act_applied").remove("act_sim_spoofed")
+                    .remove(TOUCHED_SUBS);
+            for (String k : p.getAll().keySet()) {
+                if (k.startsWith(SUB_DISP_PREFIX) || k.startsWith(SUB_SRC_PREFIX)) {
+                    editor.remove(k);
+                }
+            }
         }
         editor.commit();
     }

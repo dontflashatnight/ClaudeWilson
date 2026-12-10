@@ -1972,6 +1972,36 @@
       "status": "DEAD_BOUNDARY",
       "owner_files": [],
       "notes": "DeviceFacts cpu_max_freqs_khz hardware cohort; spoofing contradicts real SoC/GPU"
+    },
+    "api:Landroid/net/ConnectivityManager;->getAllNetworks": {
+      "category": "api",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "MadeWidgetWorker (h80/f) widget online check; inspects NetworkCapabilities.hasCapability(15=NOT_VPN) which NetworkHooks already forces true"
+    },
+    "api:Landroid/os/Build;->SUPPORTED_64_BIT_ABIS": {
+      "category": "api",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Dead Android < 11 low-RAM WebView ABI guard (k76/gz, SDK_INT < 30 unreachable on minSdk=32); no persona leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getSimState": {
+      "category": "api",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Device lock / SIM-lock readiness check (h83/bx.BB: isDeviceSecure && simState not in {PIN,PUK,NET_LOCKED}); no carrier/region leak"
+    },
+    "perm:android.permission.DETECT_SCREEN_RECORDING": {
+      "category": "perm",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Android 15 screen recording callback companion to DETECT_SCREEN_CAPTURE; non-persona UI capability"
+    },
+    "perm:android.permission.USE_PINNED_WINDOWING_LAYER": {
+      "category": "perm",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Android 17 (targetSdk=37) pinned windowing layer UI permission; non-persona capability"
     }
   }
 }

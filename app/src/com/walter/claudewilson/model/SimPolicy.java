@@ -170,14 +170,162 @@ public final class SimPolicy {
         return scope.equals(targetId.trim().toLowerCase(Locale.ROOT));
     }
 
+    /**
+     * Detects internal contradictions across live SIM properties ({@code activeOp},
+     * {@code rawIso}, {@code rawCarrier}) — e.g. a UK O2 SIM numeric {@code 23410} paired with
+     * stale {@code kr} ISO or {@code SKT} carrier name left behind by an earlier spoof.
+     *
+     * @return concise ASCII reason (e.g. {@code "iso:GB!=KR"} or {@code "carrier:SKT!=23410(GB)"}),
+     *         or {@code ""} when coherent or insufficient data.
+     */
+    public static String detectSimContradiction(Tables tables, String activeOp,
+                                                String rawIso, String rawCarrier) {
+        if (tables == null) {
+            return "";
+        }
+        String op = clean(activeOp);
+        if (!isValidOperator(op)) {
+            return "";
+        }
+        String mccIso = tables.mccToIso().get(op.substring(0, 3));
+        if (mccIso == null || mccIso.trim().length() != 2) {
+            return "";
+        }
+        String expIso = mccIso.trim().toLowerCase(Locale.ROOT);
+        String iso = clean(rawIso).toLowerCase(Locale.ROOT);
+        if (iso.length() == 2 && !expIso.equals(iso)) {
+            return "iso:" + expIso.toUpperCase(Locale.ROOT) + "!=" + iso.toUpperCase(Locale.ROOT);
+        }
+        String car = sanitizeCarrier(rawCarrier);
+        if (!car.isEmpty() && isCarrierContradictingOp(tables, op, expIso, car)) {
+            return "carrier:" + car + "!=" + op + "(" + expIso.toUpperCase(Locale.ROOT) + ")";
+        }
+        return "";
+    }
+
+    /**
+     * Checks whether a native (unspoofed) device timezone or locale maps to a restricted region
+     * for {@code targetId} (e.g. {@code Asia/Shanghai} or {@code zh-CN}).
+     *
+     * @return concise ASCII detail (e.g. {@code "tz:Asia/Shanghai"} or {@code "locale:zh-CN"}),
+     *         or {@code ""} when clean.
+     */
+    public static String isRestrictedTimezoneOrLocale(Tables tables, String targetId,
+                                                      String tzId, String localeTag) {
+        if (tables == null) {
+            return "";
+        }
+        String tz = clean(tzId);
+        if (!tz.isEmpty()) {
+            String tzIso = timezoneToIso(tz);
+            if (!tzIso.isEmpty() && isRestrictedIso(tables, tzIso, targetId)) {
+                return "tz:" + tz;
+            }
+        }
+        String loc = clean(localeTag);
+        if (!loc.isEmpty()) {
+            String norm = loc.replace('_', '-');
+            String[] parts = norm.split("-");
+            for (int i = parts.length - 1; i >= 1; i--) {
+                String p = parts[i].trim();
+                if (p.length() == 2 && p.matches("[A-Za-z]{2}")) {
+                    if (isRestrictedIso(tables, p.toLowerCase(Locale.ROOT), targetId)) {
+                        return "locale:" + norm;
+                    }
+                    break;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String timezoneToIso(String tz) {
+        String low = tz.toLowerCase(Locale.ROOT);
+        if ("asia/shanghai".equals(low) || "asia/chongqing".equals(low)
+                || "asia/harbin".equals(low) || "asia/urumqi".equals(low)
+                || "asia/kashgar".equals(low) || "prc".equals(low)) {
+            return "cn";
+        }
+        if ("asia/hong_kong".equals(low) || "hongkong".equals(low)) {
+            return "hk";
+        }
+        if ("asia/macau".equals(low) || "asia/macao".equals(low)) {
+            return "mo";
+        }
+        if ("europe/moscow".equals(low) || "europe/kaliningrad".equals(low)
+                || "europe/samara".equals(low) || "asia/yekaterinburg".equals(low)
+                || "asia/novosibirsk".equals(low) || "asia/vladivostok".equals(low)) {
+            return "ru";
+        }
+        if ("europe/minsk".equals(low)) return "by";
+        if ("asia/tehran".equals(low)) return "ir";
+        if ("asia/pyongyang".equals(low)) return "kp";
+        if ("asia/damascus".equals(low)) return "sy";
+        if ("america/havana".equals(low)) return "cu";
+        return "";
+    }
+
+    private static boolean isCarrierContradictingOp(Tables tables, String op, String expIso,
+                                                    String carrier) {
+        if (tables == null || carrier == null || carrier.isEmpty()
+                || tables.carrierKeywords().isEmpty()) {
+            return false;
+        }
+        String lowCar = carrier.trim().toLowerCase(Locale.ROOT);
+        boolean matchedOwnCountry = false;
+        boolean matchedOtherCountry = false;
+        for (Map.Entry<String, String> e : tables.carrierKeywords().entrySet()) {
+            String key = e.getKey();
+            String val = e.getValue();
+            if (key == null || key.length() < 3 || val == null || val.isEmpty()) {
+                continue;
+            }
+            if (!carrierMatchesPipeList(lowCar, val)) {
+                continue;
+            }
+            String entryIso = tables.mccToIso().get(key.substring(0, 3));
+            if (entryIso == null || entryIso.isEmpty()) {
+                continue;
+            }
+            if (expIso.equalsIgnoreCase(entryIso.trim())) {
+                matchedOwnCountry = true;
+                break;
+            } else {
+                matchedOtherCountry = true;
+            }
+        }
+        return !matchedOwnCountry && matchedOtherCountry;
+    }
+
+    private static boolean carrierMatchesPipeList(String lowCar, String pipeList) {
+        for (String raw : pipeList.split("\\|")) {
+            String tok = raw.trim().toLowerCase(Locale.ROOT);
+            if (tok.isEmpty()) {
+                continue;
+            }
+            if (lowCar.equals(tok)) {
+                return true;
+            }
+            if (tok.length() >= 3 && lowCar.contains(tok)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String resolveCarrier(String activeCarrier, String activeDisplay,
                                          String op, Tables tables) {
+        String mccIso = (tables != null && op.length() >= 3)
+                ? tables.mccToIso().get(op.substring(0, 3)) : null;
+        String expIso = mccIso == null ? "" : mccIso.trim().toLowerCase(Locale.ROOT);
         String primary = sanitizeCarrier(activeCarrier);
-        if (!primary.isEmpty()) {
+        if (!primary.isEmpty()
+                && (expIso.isEmpty() || !isCarrierContradictingOp(tables, op, expIso, primary))) {
             return primary;
         }
         String fallback = sanitizeCarrier(activeDisplay);
-        if (!fallback.isEmpty()) {
+        if (!fallback.isEmpty()
+                && (expIso.isEmpty() || !isCarrierContradictingOp(tables, op, expIso, fallback))) {
             return fallback;
         }
         String exact = tables.carrierKeywords().get(op);
@@ -238,6 +386,124 @@ public final class SimPolicy {
             }
         }
         return true;
+    }
+
+    /**
+     * Parses {@code dumpsys carrier_config} text to detect whether any phone slot still holds a
+     * non-empty {@code mOverrideConfigs} or {@code mPersistentOverrideConfigs} entry containing
+     * SIM country or carrier-name override keys (ignoring {@code Default Values} sections).
+     */
+    public static boolean hasCarrierConfigOverride(String dumpsysText) {
+        if (dumpsysText == null || dumpsysText.isEmpty()) {
+            return false;
+        }
+        boolean inOverride = false;
+        String[] lines = dumpsysText.split("\\r?\\n");
+        for (String raw : lines) {
+            String t = raw.trim();
+            if (t.isEmpty()) {
+                continue;
+            }
+            if (t.startsWith("mOverrideConfigs") || t.startsWith("mPersistentOverrideConfigs")) {
+                inOverride = !t.contains(": null") && !t.endsWith("null");
+                continue;
+            }
+            if (t.startsWith("Phone Id =") || t.startsWith("Default Values")
+                    || t.startsWith("mNoSimConfig") || t.startsWith("mDefaultConfig")
+                    || t.startsWith("mCarrierConfig") || t.startsWith("mNumPhones")
+                    || (t.length() > 10 && Character.isDigit(t.charAt(0)) && t.contains(" - "))) {
+                inOverride = false;
+                continue;
+            }
+            if (!inOverride) {
+                continue;
+            }
+            if (t.startsWith("carrier_name_override_bool")) {
+                String v = afterEquals(t);
+                if ("true".equalsIgnoreCase(v)) {
+                    return true;
+                }
+            } else if (t.startsWith("sim_country_iso_override_string")
+                    || t.startsWith("carrier_name_string")) {
+                String v = afterEquals(t);
+                if (!v.isEmpty() && !"null".equalsIgnoreCase(v)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String afterEquals(String line) {
+        int eq = line.indexOf('=');
+        return eq < 0 ? "" : line.substring(eq + 1).trim();
+    }
+
+    /**
+     * Formats a per-slot comma-separated telephony property value (e.g. {@code ",23410"} when
+     * slot 0 is absent and slot 1 holds {@code 23410}).
+     */
+    public static String formatSlotList(int slotCount, int[] slotIndices, String[] slotValues) {
+        int max = Math.max(1, slotCount);
+        if (slotIndices != null) {
+            for (int idx : slotIndices) {
+                if (idx + 1 > max) {
+                    max = idx + 1;
+                }
+            }
+        }
+        String[] arr = new String[max];
+        for (int i = 0; i < max; i++) {
+            arr[i] = "";
+        }
+        if (slotIndices != null && slotValues != null) {
+            int n = Math.min(slotIndices.length, slotValues.length);
+            for (int i = 0; i < n; i++) {
+                int idx = slotIndices[i];
+                if (idx >= 0 && idx < max && slotValues[i] != null) {
+                    arr[idx] = slotValues[i].trim();
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < max; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(arr[i]);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Resolves a non-contradicting carrier display name for restoring a subscription whose
+     * {@code displayName} was previously overwritten by a spoofed persona.
+     */
+    public static String cleanRestoreCarrierName(Tables tables, String numeric,
+                                                 String savedDisplay, String liveCarrierName) {
+        String op = clean(numeric);
+        String expIso = (tables != null && op.length() >= 3)
+                ? clean(tables.mccToIso().get(op.substring(0, 3))).toLowerCase(Locale.ROOT)
+                : "";
+        String saved = sanitizeCarrier(savedDisplay);
+        if (!saved.isEmpty()
+                && (expIso.isEmpty() || !isCarrierContradictingOp(tables, op, expIso, saved))) {
+            return saved;
+        }
+        String live = sanitizeCarrier(liveCarrierName);
+        if (!live.isEmpty()
+                && (expIso.isEmpty() || !isCarrierContradictingOp(tables, op, expIso, live))) {
+            return live;
+        }
+        if (tables != null && isValidOperator(op)) {
+            String exact = tables.carrierKeywords().get(op);
+            if (exact != null && !exact.isEmpty()) {
+                return firstToken(exact);
+            }
+            String byMcc = tables.carrierKeywords().get(op.substring(0, 3));
+            if (byMcc != null && !byMcc.isEmpty()) {
+                return firstToken(byMcc);
+            }
+        }
+        return "";
     }
 
     private static String clean(String value) {

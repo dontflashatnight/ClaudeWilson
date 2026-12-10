@@ -577,6 +577,9 @@ final class Dashboard extends UiSection {
                 || net.udpState == 0 || net.routeState == 0
                 || net.globalProxySet || net.privateDnsBypass);
 
+        boolean guardBlocksNoPersona =
+                com.walter.claudewilson.model.BodyguardPolicy.shouldFailClosedWithoutPersona(
+                        BodyguardStore.mode(this, uid()));
         com.walter.claudewilson.model.PreflightVerdict.Input input =
                 new com.walter.claudewilson.model.PreflightVerdict.Input(
                         hasPersona,
@@ -589,7 +592,10 @@ final class Dashboard extends UiSection {
                         net != null && net.egRestricted,
                         net != null && net.egDatacenter,
                         netLeak,
-                        playCountry != null && !playCountry.startsWith("err") ? playCountry : "");
+                        playCountry != null && !playCountry.startsWith("err") ? playCountry : "",
+                        guardBlocksNoPersona,
+                        personaPanel != null ? personaPanel.nativeSimIso() : "",
+                        personaPanel != null ? personaPanel.nativeRestrictedEnv() : "");
         com.walter.claudewilson.model.PreflightVerdict verdict =
                 com.walter.claudewilson.model.PreflightVerdict.evaluate(input);
 
@@ -2191,7 +2197,8 @@ final class Dashboard extends UiSection {
 
     /** Desired telephony state for the currently applied region, or null when nothing is applied. */
     private TelephonyReconciler.Desired telephonyDesired() {
-        if (!regionApplied || regionIdx < 0) {
+        if (reverting || !regionApplied || regionIdx < 0
+                || !EnvSession.ACTIVE.equals(EnvSession.phase(this))) {
             return null;
         }
         Regions.R r = Regions.ALL.get(regionIdx);
@@ -2325,6 +2332,14 @@ final class Dashboard extends UiSection {
             final long t3 = android.os.SystemClock.elapsedRealtime();
             final Outcome outcome;
             synchronized (txLock) {
+                if (!preserveSim && sub >= 0) {
+                    RegionActions.recordSubSnapshot(this, sub);
+                } else if (preserveSim && RootShell.hasResidualCarrierConfigOverride()) {
+                    RegionActions.Result rep = regionActions.repairSimResidue();
+                    if (rep.needsPhoneReload) {
+                        PhoneReloadWatcher.runSync(rep.forcePhoneReloadOnRoot);
+                    }
+                }
                 outcome = RootShell.applyRegion(
                         z, l, effIso, carrier, sub, op, browser,
                         applyTarget.packageName(), device, buildChanged, realSim, user,
@@ -2481,6 +2496,7 @@ final class Dashboard extends UiSection {
         if (!Targets.current().environmentWrites()) return;
         if (applyBusy) { pending = 2; return; }
         reverting = true;
+        telephony.cancel();
         applyBusy = true; applyLog = Lang.t("复位中…", "reverting…", "復元中…");
         requestRender();
         final String userId = uid();
@@ -2503,6 +2519,7 @@ final class Dashboard extends UiSection {
      * "keep the backup" rule cannot diverge between the two paths.
      */
     private boolean revertNow(String userId) {
+        telephony.cancel();
         final long session = EnvSession.startRevert(this);
         final EnvSession.Baseline baseline = EnvSession.baseline(this);
         RegionActions.Restore restore = regionActions.prepareRestore(userId);
@@ -2512,9 +2529,9 @@ final class Dashboard extends UiSection {
             result = restore.execute(restore.appliedUser());
         }
         if (result.needsPhoneReload) {
-            // Shell channel cannot rewrite gsm.sim.operator.* directly; reload com.android.phone
-            // first so verifyBaseline below inspects the refreshed card state, not stale props.
-            PhoneReloadWatcher.runSync();
+            // Shell channel cannot rewrite gsm.sim.operator.* directly, and root needs a
+            // telephony reload when an ejected slot kept an orphaned CarrierConfig override.
+            PhoneReloadWatcher.runSync(result.forcePhoneReloadOnRoot);
         }
         if (result.ok && !verifyBaseline(baseline)) {
             result = new RegionActions.Result(
@@ -2595,24 +2612,33 @@ final class Dashboard extends UiSection {
             out.append("tz=").append(tz).append(" expected=").append(baseline.tz);
         }
         if (baseline.simNum != null && !baseline.simNum.isEmpty()) {
+            boolean baseSubStillActive = baseline.sub < 0 || regionActions.isSubActive(baseline.sub);
             String num = DeviceSignals.getprop("gsm.sim.operator.numeric");
             String iso = DeviceSignals.getprop("gsm.sim.operator.iso-country");
             String alpha = DeviceSignals.getprop("gsm.sim.operator.alpha");
-            if (!slotHas(baseline.simNum, num)) {
-                out.append(out.length() > 0 ? "; " : "")
-                        .append("sim=").append(num).append(" expected=").append(baseline.simNum);
+            if (baseSubStillActive) {
+                if (!slotHas(baseline.simNum, num)) {
+                    out.append(out.length() > 0 ? "; " : "")
+                            .append("sim=").append(num).append(" expected=").append(baseline.simNum);
+                }
+                if (baseline.simIso != null && !baseline.simIso.isEmpty()
+                        && !slotHas(baseline.simIso, iso)) {
+                    out.append(out.length() > 0 ? "; " : "")
+                            .append("iso=").append(iso).append(" expected=").append(baseline.simIso);
+                }
+                if (baseline.simAlpha != null && !baseline.simAlpha.isEmpty()
+                        && !slotHas(baseline.simAlpha, alpha)) {
+                    out.append(out.length() > 0 ? "; " : "")
+                            .append("alpha=").append(alpha).append(" expected=")
+                            .append(baseline.simAlpha);
+                }
+            } else {
+                // Physical SIM was swapped/ejected before revert: ensure no CarrierConfig override
+                // remains rather than expecting the ejected card's MCC.
             }
-            if (baseline.simIso != null && !baseline.simIso.isEmpty()
-                    && !slotHas(baseline.simIso, iso)) {
-                out.append(out.length() > 0 ? "; " : "")
-                        .append("iso=").append(iso).append(" expected=").append(baseline.simIso);
-            }
-            if (baseline.simAlpha != null && !baseline.simAlpha.isEmpty()
-                    && !slotHas(baseline.simAlpha, alpha)) {
-                out.append(out.length() > 0 ? "; " : "")
-                        .append("alpha=").append(alpha).append(" expected=")
-                        .append(baseline.simAlpha);
-            }
+        }
+        if (RootShell.hasResidualCarrierConfigOverride()) {
+            out.append(out.length() > 0 ? "; " : "").append("cc-override=residual");
         }
         return out.toString();
     }

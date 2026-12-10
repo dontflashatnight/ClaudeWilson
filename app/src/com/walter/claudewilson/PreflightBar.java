@@ -30,7 +30,7 @@ final class PreflightBar extends UiSection {
         void probeNetwork();
     }
 
-    private static volatile boolean expanded;
+    private static volatile Boolean expandedOverride;
 
     private final Actions actions;
 
@@ -44,8 +44,11 @@ final class PreflightBar extends UiSection {
         if (verdict == null) return;
         final boolean hasIssues = !verdict.issues.isEmpty();
         if (!hasIssues) {
-            expanded = false;
+            expandedOverride = null;
         }
+        final boolean showList = hasIssues && (expandedOverride != null
+                ? expandedOverride
+                : verdict.level == PreflightVerdict.Level.BLOCKED);
 
         int accent;
         int fill;
@@ -94,7 +97,10 @@ final class PreflightBar extends UiSection {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView headTv = txt(headline, 11.5f, accent);
+        String headWithCaret = (!busy && hasIssues)
+                ? headline + (showList ? " ▴" : " ▾")
+                : headline;
+        TextView headTv = txt(headWithCaret, 11.5f, accent);
         headTv.setTypeface(Typeface.DEFAULT_BOLD);
         headTv.setSingleLine(true);
         headTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -121,7 +127,7 @@ final class PreflightBar extends UiSection {
 
         container.addView(top);
 
-        if (!busy && hasIssues && expanded) {
+        if (!busy && hasIssues && showList) {
             View div = new View(this);
             div.setBackgroundColor(0x551E3136);
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, 1);
@@ -163,7 +169,7 @@ final class PreflightBar extends UiSection {
         if (!busy && hasIssues) {
             bindPress(top);
             top.setOnClickListener(v -> {
-                expanded = !expanded;
+                expandedOverride = !showList;
                 if (getBaseContext() instanceof Dashboard) {
                     ((Dashboard) getBaseContext()).refreshPreflight();
                 }
@@ -201,8 +207,20 @@ final class PreflightBar extends UiSection {
         switch (issue.code) {
             case TARGET_RUNNING:
                 return tgt + Lang.t(" 进程存活 · 需先停止", " running · force-stop first", " 実行中");
+            case NO_PERSONA_BLOCKED:
+                return Lang.t("原机态 · 未选地区",
+                        "Native · No region",
+                        "端末のまま・地域未選択");
             case NATIVE_RESTRICTED_SIM:
-                return Lang.t("原机态且物理卡属禁区", "Native mode with restricted SIM", "制限国SIMのまま");
+                return Lang.t("原机卡属禁区", "Restricted native SIM", "制限国 SIM");
+            case NATIVE_RESTRICTED_ENV:
+                if (issue.detail.startsWith("locale:")) {
+                    return Lang.t("原机语言属禁区", "Restricted native locale", "制限国言語");
+                }
+                if (issue.detail.startsWith("tz:")) {
+                    return Lang.t("原机时区属禁区", "Restricted native TZ", "制限国 TZ");
+                }
+                return Lang.t("原机环境属禁区", "Restricted native env", "制限国環境");
             case EGRESS_RESTRICTED:
                 return Lang.t("出口 IP 位于禁区 ", "Exit IP restricted ", "制限国出口 ") + issue.detail;
             case PERSONA_DRIFT:

@@ -3417,6 +3417,77 @@ public final class SelfTest {
         check("Unprobed exit evaluates CAUTION with PROBE_NETWORK",
                 unprobed.level == PreflightVerdict.Level.CAUTION
                         && unprobed.primaryAction == PreflightVerdict.PrimaryAction.PROBE_NETWORK);
+
+        // Native mode with Bodyguard BLOCK_KILL + CN TZ + KR!=GB exit must NEVER evaluate READY
+        PreflightVerdict mi6NativeBlocked = PreflightVerdict.evaluate(new PreflightVerdict.Input(
+                false, "", 0, false, false, true, "KR", false, false, false, "",
+                true, "GB", "tz:Asia/Shanghai"));
+        check("Native mode with NO_PERSONA_BLOCKED, CN TZ, and KR!=GB exit evaluates BLOCKED with PICK_REGION",
+                mi6NativeBlocked.level == PreflightVerdict.Level.BLOCKED
+                        && mi6NativeBlocked.blockerCount == 2
+                        && mi6NativeBlocked.warningCount == 1
+                        && mi6NativeBlocked.primaryAction == PreflightVerdict.PrimaryAction.PICK_REGION);
+
+        // Native mode with clean UK SIM + UK exit + Europe/London + non-blocking guard evaluates READY
+        PreflightVerdict nativeClean = PreflightVerdict.evaluate(new PreflightVerdict.Input(
+                false, "", 0, false, false, true, "GB", false, false, false, "",
+                false, "GB", ""));
+        check("Native mode with coherent UK SIM, UK exit, clean TZ, and non-blocking guard evaluates READY",
+                nativeClean.level == PreflightVerdict.Level.READY && nativeClean.issues.isEmpty());
+
+        // SimPolicy contradiction detector & stale carrier rejection
+        Map<String, String> simRaw = new LinkedHashMap<String, String>();
+        simRaw.put(Tables.MCC, "234=gb\n262=de\n450=kr\n460=cn\n");
+        simRaw.put(Tables.CARRIERS, "23410=o2|giffgaff|tesco\n26207=o2\n45005=skt|sk telecom\n");
+        simRaw.put(Tables.RESTRICTED_REGIONS, "cn=all|460|China Mainland\nhk=all|454|Hong Kong\n");
+        Tables t = Tables.parse(simRaw);
+        check("SimPolicy detects UK 23410 paired with stale kr ISO or SKT carrier",
+                "iso:GB!=KR".equals(SimPolicy.detectSimContradiction(t, "23410", "kr", "SKT"))
+                        && "carrier:SKT!=23410(GB)".equals(SimPolicy.detectSimContradiction(t, "23410", "gb", "SKT"))
+                        && SimPolicy.detectSimContradiction(t, "23410", "gb", "O2 - UK").isEmpty()
+                        && SimPolicy.detectSimContradiction(t, "26207", "de", "O2").isEmpty()
+                        && SimPolicy.detectSimContradiction(t, "23410", "gb", "BetterRoaming").isEmpty());
+        SimPolicy.Decision ukStaleCarrier = SimPolicy.evaluate(
+                t, "claude", true, "23410", "gb", "SKT", "", null, null);
+        check("SimPolicy.resolveCarrier rejects contradicting SKT on UK 23410 and falls back to o2",
+                ukStaleCarrier.preserveRealSim && "o2".equalsIgnoreCase(ukStaleCarrier.resolvedCarrier),
+                ukStaleCarrier.resolvedCarrier);
+        check("SimPolicy detects restricted native timezone and locale",
+                "tz:Asia/Shanghai".equals(SimPolicy.isRestrictedTimezoneOrLocale(t, "claude", "Asia/Shanghai", "en-GB"))
+                        && "locale:zh-CN".equals(SimPolicy.isRestrictedTimezoneOrLocale(t, "claude", "Europe/London", "zh-CN"))
+                        && SimPolicy.isRestrictedTimezoneOrLocale(t, "claude", "Europe/London", "en-GB").isEmpty());
+
+        // Orphaned CarrierConfig mOverrideConfigs detection, per-slot formatting, and clean restore carrier
+        String ccDirty = "Phone Id = 0\n"
+                + "    Default Values from CarrierConfigManager :\n"
+                + "            carrier_name_override_bool = false\n"
+                + "            sim_country_iso_override_string = \n"
+                + "    mPersistentOverrideConfigs : null\n"
+                + "    mOverrideConfigs :\n"
+                + "            carrier_name_override_bool = true\n"
+                + "            carrier_name_string = SKT\n"
+                + "            sim_country_iso_override_string = kr\n"
+                + "Phone Id = 1\n"
+                + "    mOverrideConfigs : null\n";
+        String ccClean = "Phone Id = 0\n"
+                + "    Default Values from CarrierConfigManager :\n"
+                + "            carrier_name_override_bool = false\n"
+                + "            carrier_name_string = \n"
+                + "            sim_country_iso_override_string = \n"
+                + "    mPersistentOverrideConfigs : null\n"
+                + "    mOverrideConfigs : null\n"
+                + "    2026-11-26T22:54:40 - overrideConfig: subId=1, overrides={sim_country_iso_override_string=kr}\n";
+        check("SimPolicy.hasCarrierConfigOverride detects active/orphaned mOverrideConfigs and ignores defaults/logs",
+                SimPolicy.hasCarrierConfigOverride(ccDirty)
+                        && !SimPolicy.hasCarrierConfigOverride(ccClean)
+                        && !SimPolicy.hasCarrierConfigOverride(""));
+        check("SimPolicy.formatSlotList preserves active slot index without polluting empty slots",
+                ",23410".equals(SimPolicy.formatSlotList(2, new int[]{1}, new String[]{"23410"}))
+                        && "46000,23410".equals(SimPolicy.formatSlotList(2, new int[]{0, 1}, new String[]{"46000", "23410"})));
+        check("SimPolicy.cleanRestoreCarrierName rejects stale SKT on UK 23410 and preserves valid names",
+                "o2".equalsIgnoreCase(SimPolicy.cleanRestoreCarrierName(t, "23410", "SKT", ""))
+                        && "giffgaff".equals(SimPolicy.cleanRestoreCarrierName(t, "23410", "SKT", "giffgaff"))
+                        && "O2 - UK".equals(SimPolicy.cleanRestoreCarrierName(t, "23410", "O2 - UK", "")));
     }
 
     private static void ipv6PolicyDefaultsOffAndBuildsWatchdogCommands() {

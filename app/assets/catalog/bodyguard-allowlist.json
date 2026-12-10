@@ -4,7 +4,7 @@
     "chatgpt": {
       "version_code": 2630015,
       "version_name": "1.2026.300",
-      "signal_count": 235,
+      "signal_count": 171,
       "signals": [
         [
           "meta:country",
@@ -286,7 +286,7 @@
           "api:ConnectivityManager.getAllNetworks",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:ConnectivityManager.getDefaultProxy",
@@ -646,7 +646,7 @@
           "api:Os.uname",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "DEAD_BOUNDARY"
         ],
         [
           "api:SubscriptionManager.getDefaultDataSubscriptionId",
@@ -760,7 +760,7 @@
           "api:TelephonyManager.getSimState",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.getSubscriptionId",
@@ -1031,397 +1031,13 @@
           "DYNAMIC_CODE",
           "TRIPWIRE",
           "BodyguardHooks"
-        ],
-        [
-          "host:openai.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:openai.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:chatgpt.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:oaiusercontent.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party CDN"
-        ],
-        [
-          "host:chat.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog SDK"
-        ],
-        [
-          "host:datadoghq.eu",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog SDK"
-        ],
-        [
-          "host:sentry.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Sentry SDK"
-        ],
-        [
-          "host:segment.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Segment SDK"
-        ],
-        [
-          "host:segment.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Segment SDK"
-        ],
-        [
-          "host:statsig.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:statsigapi.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:featuregates.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:featureassets.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:bitdrift.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Bitdrift SDK"
-        ],
-        [
-          "host:revenuecat.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "RevenueCat Billing"
-        ],
-        [
-          "host:revenue.cat",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "RevenueCat Billing"
-        ],
-        [
-          "host:rev.cat",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "RevenueCat Billing"
-        ],
-        [
-          "host:rc-backup.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "RevenueCat Billing"
-        ],
-        [
-          "host:stripe.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Stripe Billing"
-        ],
-        [
-          "host:stripecdn.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Stripe Billing"
-        ],
-        [
-          "host:link.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Stripe Link"
-        ],
-        [
-          "host:withpersona.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Persona KYC SDK"
-        ],
-        [
-          "host:hcaptcha.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Anti-bot Challenge"
-        ],
-        [
-          "host:arkoselabs.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Anti-bot Challenge"
-        ],
-        [
-          "host:cloudflare.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Cloudflare Edge"
-        ],
-        [
-          "host:cloudflare-dns.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Cloudflare DNS"
-        ],
-        [
-          "host:cloudflareinsights.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Cloudflare Edge"
-        ],
-        [
-          "host:livekit.cloud",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Realtime Voice"
-        ],
-        [
-          "host:googleapis.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google / Firebase"
-        ],
-        [
-          "host:google.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Auth / Play"
-        ],
-        [
-          "host:gstatic.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Static"
-        ],
-        [
-          "host:googleusercontent.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Media"
-        ],
-        [
-          "host:app-measurement.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Firebase Analytics"
-        ],
-        [
-          "host:firebaseio.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Firebase"
-        ],
-        [
-          "host:firebaseapp.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Firebase"
-        ],
-        [
-          "host:jsdelivr.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "WebView CDN"
-        ],
-        [
-          "host:github.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "OAuth / Codex"
-        ],
-        [
-          "host:githubassets.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "OAuth / Codex"
-        ],
-        [
-          "host:datadog.pool.ntp.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Kronos NTP"
-        ],
-        [
-          "host:browser-intake-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-datadoghq.eu",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-us3-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-us5-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-eu1-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-ap1-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-ap2-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:oaistatic.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party CDN"
-        ],
-        [
-          "host:auth0.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "OpenAI Auth / OAuth"
-        ],
-        [
-          "host:chatgpt.site",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:pool.ntp.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Kronos NTP"
-        ],
-        [
-          "host:plaid.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Plaid SDK"
-        ],
-        [
-          "host:payfone.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Plaid / Prove Verification"
-        ],
-        [
-          "host:mapbox.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Search Map Embed"
-        ],
-        [
-          "host:4sqi.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Foursquare Places CDN"
-        ],
-        [
-          "host:fonts.bunny.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "WebView Fonts CDN"
-        ],
-        [
-          "host:g.co",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Shortlink / Auth"
-        ],
-        [
-          "host:goo.gle",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Shortlink / Auth"
-        ],
-        [
-          "host:1password.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "1Password Passkey"
-        ],
-        [
-          "host:findahelpline.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Safety Helpline"
-        ],
-        [
-          "host:verygood.systems",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "VGS Payment Vault"
-        ],
-        [
-          "host:afterpay.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Afterpay Billing"
-        ],
-        [
-          "host:experiancs.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Experian Verification"
-        ],
-        [
-          "host:box.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Box Connector"
         ]
       ]
     },
     "claude": {
-      "version_code": 26112019,
-      "version_name": "1.261120.19",
-      "signal_count": 195,
+      "version_code": 26120719,
+      "version_name": "1.261207.19",
+      "signal_count": 149,
       "signals": [
         [
           "meta:country",
@@ -1574,6 +1190,12 @@
           "Audited"
         ],
         [
+          "api:SensorManager.getSensorList",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "DEAD_BOUNDARY"
+        ],
+        [
           "api:SensorManager.registerListener",
           "TRIPWIRE_API",
           "HOOKED",
@@ -1632,6 +1254,12 @@
           "TRIPWIRE_API",
           "EXEMPT",
           "Audited"
+        ],
+        [
+          "api:ConnectivityManager.getAllNetworks",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
         ],
         [
           "api:ConnectivityManager.getLinkProperties",
@@ -1772,6 +1400,12 @@
           "BuildHooks.java / PersonaSynth.java"
         ],
         [
+          "api:Build.SUPPORTED_64_BIT_ABIS",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "api:Build.SUPPORTED_ABIS",
           "TRIPWIRE_API",
           "EXEMPT",
@@ -1798,8 +1432,8 @@
         [
           "api:Build.getFingerprintedPartitions",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "BuildHooks.java / PersonaSynth.java"
         ],
         [
           "api:Debug.isDebuggerConnected",
@@ -1946,6 +1580,12 @@
           "RootArtifactHooks.java"
         ],
         [
+          "api:Os.uname",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "DEAD_BOUNDARY"
+        ],
+        [
           "api:SubscriptionManager.getDefaultDataSubscriptionId",
           "TRIPWIRE_API",
           "EXEMPT",
@@ -2006,6 +1646,12 @@
           "TelephonyHooks.java"
         ],
         [
+          "api:TelephonyManager.getSimState",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "api:TelephonyManager.isDataEnabled",
           "TRIPWIRE_API",
           "EXEMPT",
@@ -2037,6 +1683,12 @@
         ],
         [
           "api:NetworkInterface.getInetAddresses",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:NetworkInterface.getInterfaceAddresses",
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
@@ -2126,6 +1778,12 @@
           "cwpersona.c / NativeHooks.java"
         ],
         [
+          "path:/proc/self/statm",
+          "SENSITIVE_PATH",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "path:/proc/self/status",
           "SENSITIVE_PATH",
           "HOOKED",
@@ -2154,6 +1812,12 @@
           "SENSITIVE_PATH",
           "EXEMPT",
           "IGNORED_NOISE"
+        ],
+        [
+          "path:/sys/devices/system/cpu/cpu",
+          "SENSITIVE_PATH",
+          "EXEMPT",
+          "DEAD_BOUNDARY"
         ],
         [
           "path:/system/bin/su",
@@ -2268,330 +1932,6 @@
           "DYNAMIC_CODE",
           "TRIPWIRE",
           "BodyguardHooks"
-        ],
-        [
-          "host:anthropic.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:claude.ai",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:claude.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party API"
-        ],
-        [
-          "host:claudeusercontent.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party CDN"
-        ],
-        [
-          "host:claudemcpcontent.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "First-party MCP"
-        ],
-        [
-          "host:datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog SDK"
-        ],
-        [
-          "host:datadoghq.eu",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog SDK"
-        ],
-        [
-          "host:sentry.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Sentry SDK"
-        ],
-        [
-          "host:siftscience.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Sift SDK"
-        ],
-        [
-          "host:sift.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Sift SDK"
-        ],
-        [
-          "host:segment.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Segment SDK"
-        ],
-        [
-          "host:segment.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Segment SDK"
-        ],
-        [
-          "host:statsig.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:statsigapi.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:featuregates.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:featureassets.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Statsig SDK"
-        ],
-        [
-          "host:growthbook.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "GrowthBook SDK"
-        ],
-        [
-          "host:googleapis.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google / Firebase"
-        ],
-        [
-          "host:google.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Auth / Play"
-        ],
-        [
-          "host:gstatic.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Static"
-        ],
-        [
-          "host:googleusercontent.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Media"
-        ],
-        [
-          "host:app-measurement.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Firebase Analytics"
-        ],
-        [
-          "host:firebaseio.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Firebase"
-        ],
-        [
-          "host:firebaseapp.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Firebase"
-        ],
-        [
-          "host:cloudflare.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Cloudflare Edge"
-        ],
-        [
-          "host:cloudflareinsights.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Cloudflare Edge"
-        ],
-        [
-          "host:stripe.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Stripe Billing"
-        ],
-        [
-          "host:stripecdn.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Stripe Billing"
-        ],
-        [
-          "host:intercom.io",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Intercom Support"
-        ],
-        [
-          "host:intercomcdn.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Intercom Support"
-        ],
-        [
-          "host:livekit.cloud",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Voice WebRTC"
-        ],
-        [
-          "host:jsdelivr.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Artifacts CDN"
-        ],
-        [
-          "host:datadog.pool.ntp.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Kronos NTP"
-        ],
-        [
-          "host:browser-intake-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-datadoghq.eu",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-us3-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-us5-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-eu1-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-ap1-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:browser-intake-ap2-datadoghq.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Intake"
-        ],
-        [
-          "host:plaid.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Plaid SDK"
-        ],
-        [
-          "host:payfone.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Plaid / Prove Verification"
-        ],
-        [
-          "host:pool.ntp.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Datadog Kronos NTP"
-        ],
-        [
-          "host:github.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "GitHub Connector / OAuth"
-        ],
-        [
-          "host:appassets.androidplatform.net",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "AndroidX WebView AssetLoader"
-        ],
-        [
-          "host:cdn.sheetjs.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Artifacts CDN"
-        ],
-        [
-          "host:cdn.tailwindcss.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Artifacts CDN"
-        ],
-        [
-          "host:code.jquery.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Artifacts CDN"
-        ],
-        [
-          "host:tile.openstreetmap.org",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Artifacts Map Tiles"
-        ],
-        [
-          "host:claude.fedstart.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Anthropic FedStart"
-        ],
-        [
-          "host:g.co",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Shortlink / Auth"
-        ],
-        [
-          "host:goo.gle",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Google Shortlink / Auth"
-        ],
-        [
-          "host:1password.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "1Password Passkey"
-        ],
-        [
-          "host:findahelpline.com",
-          "EGRESS_HOST",
-          "EXEMPT",
-          "Safety Helpline"
         ]
       ]
     }

@@ -1,33 +1,33 @@
 {
   "schema_version": 1,
   "target_id": "claude",
-  "captured_at": "2026-11-29T23:30:24+11:00",
+  "captured_at": "2026-12-10T22:15:44+11:00",
   "meta": {
     "package": "com.anthropic.claude",
-    "version_code": 26112719,
-    "version_name": "1.261127.19",
+    "version_code": 26120719,
+    "version_name": "1.261207.19",
     "min_sdk": 32,
     "target_sdk": 37,
     "compile_sdk": 37,
     "apk_hashes": {
-      "base.apk": "5316327b0cfda81b66f9c21c7b7eb5fd62c112bf8de4ac8ed9b5d75e99a46bf6",
-      "split_config.arm64_v8a.apk": "494cd8d6d6a46c26f0b05f5e7720ee3e49e8172ec3c7e14220e9ad1b4d7fa12d",
-      "split_config.es.apk": "bf9828065b02bb200ad2245ba7f47b8eed08738bcf4c73e46e207e8336a4cd52",
-      "split_config.fil.apk": "a022cd97789139abf8eb7c105fa0ccc616f0ebbcadcd2c556dec5855e304acf1",
-      "split_config.fr.apk": "917d232d05552dbb48c938170d0610ed3191d6ad03cd54f01b7d952f2008e3b1",
-      "split_config.hi.apk": "98b4c029d470538045957059aba341c7f83c5e34f2caf077032555a1516f1329",
-      "split_config.in.apk": "112dfca68ea3f542e680df79fafa9d202f736ee3b816ebc1f795a3e3268c245d",
-      "split_config.ja.apk": "c4a8173971936d0d341dafb0ea4f313a18a69984c0e8a0132e8cb95461da340c",
-      "split_config.ko.apk": "1ab88305077135601f8112717b359554c9f65e7df29b6df02eb31a669637f64d",
-      "split_config.nl.apk": "950a85e288c5c6f54c4d36e3e895d748bf650d70b5dec99f352086b279bc932f",
-      "split_config.pt.apk": "7cb3aaab08c059639095429d071e456607192201d452e3dc0a5db8df94723318",
-      "split_config.th.apk": "efffa91ecb404b8c4b238380a98b090bb94fe700a9140f9b38aa575651a95ff1",
-      "split_config.tl.apk": "a1baa3486079eec9376136676beb84c1f83ca3f474be5b2eda993bde1f844990",
-      "split_config.vi.apk": "31c6bca744bf947530af8a08caa6b778b2874dcd499875de381a4e4a2ef082d6",
-      "split_config.xxhdpi.apk": "57d6c7e2f8520193ab3d42a14d163e9fe91dc8fa56c18e9ff34d8666710c1b35",
-      "split_config.zh.apk": "20bedfdbdc06b803c84190a9ecde32d4e29b4b2ab984e45e0c1345f8ed3ee065"
+      "base.apk": "e78150eea0b9aee332ffee4b7c500f5800d462f8bee6bbf5c7676a8dff575bb1",
+      "split_config.arm64_v8a.apk": "3678fb8f2a931056922fb5c1206c9c0a2f2c656f13c365633069d5b7e6c94e16",
+      "split_config.es.apk": "2db1ab84e97e22693ad110a0d5fb6abdb93199ba104dadc1d12657c7fc2237d7",
+      "split_config.fil.apk": "065471a12fd9461841bf05b420b20aa4de44bc569a878df37debdfb03f487522",
+      "split_config.fr.apk": "3dcb5dd1e90b7770b50ff1211278d2d6189b4ac63997bb1057205816145230f7",
+      "split_config.hi.apk": "d4079f4d7cdacd4d426d058cddf5d2ebffa6b96e99338e923237cce706418fda",
+      "split_config.in.apk": "57adb75f846ab582eb7b58eabb50bd2f6f0f2d02986c7e6debaf17fff138345d",
+      "split_config.ja.apk": "03626d1ec7c405bde78465f16fcc6fdbf3df578b742b5e7adf5e78f3e371eba1",
+      "split_config.ko.apk": "09ed36bb3d012bc23425f01cab5674088163cd319532e7ba698258ab3672512b",
+      "split_config.nl.apk": "51e282131588ccb7984dece4977c20c4f3605d22e45484f23514094c4f6b8f98",
+      "split_config.pt.apk": "8d1e9fe7c94b071740ca930a2d818fb8814dd0352d001633fa9602cd0ea74542",
+      "split_config.th.apk": "7cdf40327476bc82d336fdf6ffc778d5333748550d4e4c2e4096ea15fe8eba4e",
+      "split_config.tl.apk": "6744f691646306297d14fce1b0633b6abaf41c14f0c79b75bcb5b154df74468f",
+      "split_config.vi.apk": "addfc7476cae56f76b4cb0df435535ddfbda7e0901117ce315c68fc160c6964b",
+      "split_config.xxhdpi.apk": "d402b75c884d07b5069564c57f3d98e87ca5b408402559bb575048f45cc13c18",
+      "split_config.zh.apk": "65a11efec978c4e0c6555ac9e35694b421ba2f48faafee1dfb85b0df81d8862b"
     },
-    "apk_set_sha256": "c98d8ea54908420836fd39eebca5a0d57f29ab0d55a8287f9622cbfd5064ce0e"
+    "apk_set_sha256": "06c5064e3054901694aa222f548951be4502a8543b729cf947d86d7807f2b89a"
   },
   "manifest": {
     "permissions": [
@@ -36,6 +36,7 @@
       "android.permission.ACCESS_NETWORK_STATE",
       "android.permission.CHANGE_NETWORK_STATE",
       "android.permission.DETECT_SCREEN_CAPTURE",
+      "android.permission.DETECT_SCREEN_RECORDING",
       "android.permission.FOREGROUND_SERVICE",
       "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
       "android.permission.FOREGROUND_SERVICE_MICROPHONE",
@@ -47,6 +48,7 @@
       "android.permission.RECEIVE_BOOT_COMPLETED",
       "android.permission.RECORD_AUDIO",
       "android.permission.USE_BIOMETRIC",
+      "android.permission.USE_PINNED_WINDOWING_LAYER",
       "android.permission.VIBRATE",
       "android.permission.WAKE_LOCK",
       "android.permission.WRITE_CALENDAR",
@@ -117,10 +119,10 @@
       "com.google.android.tethering",
       "com.onepassword.android"
     ],
-    "component_count": 86
+    "component_count": 95
   },
   "dex": {
-    "dex_count": 6,
+    "dex_count": 7,
     "framework_apis": [
       "api:Landroid/app/LocaleManager;->getSystemLocales",
       "api:Landroid/content/pm/InstallSourceInfo;->getInstallingPackageName",
@@ -143,6 +145,7 @@
       "api:Landroid/location/LocationManager;->isProviderEnabled",
       "api:Landroid/media/MediaDrm;->getPropertyString",
       "api:Landroid/net/ConnectivityManager;->getActiveNetwork",
+      "api:Landroid/net/ConnectivityManager;->getAllNetworks",
       "api:Landroid/net/ConnectivityManager;->getLinkProperties",
       "api:Landroid/net/ConnectivityManager;->getNetworkCapabilities",
       "api:Landroid/net/LinkProperties;->getHttpProxy",
@@ -166,6 +169,7 @@
       "api:Landroid/os/Build;->PRODUCT",
       "api:Landroid/os/Build;->SOC_MANUFACTURER",
       "api:Landroid/os/Build;->SOC_MODEL",
+      "api:Landroid/os/Build;->SUPPORTED_64_BIT_ABIS",
       "api:Landroid/os/Build;->SUPPORTED_ABIS",
       "api:Landroid/os/Build;->TAGS",
       "api:Landroid/os/Build;->TIME",
@@ -206,12 +210,14 @@
       "api:Landroid/telephony/TelephonyManager;->getSimCarrierIdName",
       "api:Landroid/telephony/TelephonyManager;->getSimCountryIso",
       "api:Landroid/telephony/TelephonyManager;->getSimOperator",
+      "api:Landroid/telephony/TelephonyManager;->getSimState",
       "api:Landroid/telephony/TelephonyManager;->isDataEnabled",
       "api:Landroid/telephony/TelephonyManager;->isNetworkRoaming",
       "api:Landroid/telephony/TelephonyManager;->registerTelephonyCallback",
       "api:Landroid/telephony/TelephonyManager;->unregisterTelephonyCallback",
       "api:Ljava/net/NetworkInterface;->getByName",
       "api:Ljava/net/NetworkInterface;->getInetAddresses",
+      "api:Ljava/net/NetworkInterface;->getInterfaceAddresses",
       "api:Ljava/net/NetworkInterface;->getNetworkInterfaces"
     ],
     "props": [
@@ -256,16 +262,16 @@
         "class_count": 21
       },
       "gms_location": {
-        "class_count": 3
+        "class_count": 5
       },
       "play_billing": {
-        "class_count": 2
+        "class_count": 85
       },
       "play_integrity": {
         "class_count": 2
       },
       "sentry": {
-        "class_count": 593
+        "class_count": 599
       }
     },
     "meta_inf_versions": {}
@@ -291,7 +297,7 @@
         "paths": []
       },
       "libanthropic_apm.so": {
-        "size": 811408,
+        "size": 845296,
         "imports": [
           "__system_property_get",
           "dl_iterate_phdr",
@@ -301,7 +307,7 @@
         "paths": []
       },
       "libanthropic_opus.so": {
-        "size": 488304,
+        "size": 497000,
         "imports": [
           "__system_property_get",
           "dl_iterate_phdr",
@@ -355,7 +361,7 @@
         "paths": []
       },
       "libvoice_io.so": {
-        "size": 432296,
+        "size": 445448,
         "imports": [
           "__system_property_get",
           "dl_iterate_phdr",
@@ -370,7 +376,7 @@
         "paths": []
       },
       "libvoiceclient.so": {
-        "size": 2242072,
+        "size": 2331544,
         "imports": [
           "__system_property_get",
           "dl_iterate_phdr",
@@ -429,6 +435,7 @@
     "api:Landroid/location/LocationManager;->isProviderEnabled",
     "api:Landroid/media/MediaDrm;->getPropertyString",
     "api:Landroid/net/ConnectivityManager;->getActiveNetwork",
+    "api:Landroid/net/ConnectivityManager;->getAllNetworks",
     "api:Landroid/net/ConnectivityManager;->getLinkProperties",
     "api:Landroid/net/ConnectivityManager;->getNetworkCapabilities",
     "api:Landroid/net/LinkProperties;->getHttpProxy",
@@ -452,6 +459,7 @@
     "api:Landroid/os/Build;->PRODUCT",
     "api:Landroid/os/Build;->SOC_MANUFACTURER",
     "api:Landroid/os/Build;->SOC_MODEL",
+    "api:Landroid/os/Build;->SUPPORTED_64_BIT_ABIS",
     "api:Landroid/os/Build;->SUPPORTED_ABIS",
     "api:Landroid/os/Build;->TAGS",
     "api:Landroid/os/Build;->TIME",
@@ -492,12 +500,14 @@
     "api:Landroid/telephony/TelephonyManager;->getSimCarrierIdName",
     "api:Landroid/telephony/TelephonyManager;->getSimCountryIso",
     "api:Landroid/telephony/TelephonyManager;->getSimOperator",
+    "api:Landroid/telephony/TelephonyManager;->getSimState",
     "api:Landroid/telephony/TelephonyManager;->isDataEnabled",
     "api:Landroid/telephony/TelephonyManager;->isNetworkRoaming",
     "api:Landroid/telephony/TelephonyManager;->registerTelephonyCallback",
     "api:Landroid/telephony/TelephonyManager;->unregisterTelephonyCallback",
     "api:Ljava/net/NetworkInterface;->getByName",
     "api:Ljava/net/NetworkInterface;->getInetAddresses",
+    "api:Ljava/net/NetworkInterface;->getInterfaceAddresses",
     "api:Ljava/net/NetworkInterface;->getNetworkInterfaces",
     "native:__system_property_get",
     "native:access",
@@ -526,6 +536,7 @@
     "perm:android.permission.ACCESS_NETWORK_STATE",
     "perm:android.permission.CHANGE_NETWORK_STATE",
     "perm:android.permission.DETECT_SCREEN_CAPTURE",
+    "perm:android.permission.DETECT_SCREEN_RECORDING",
     "perm:android.permission.FOREGROUND_SERVICE",
     "perm:android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "perm:android.permission.FOREGROUND_SERVICE_MICROPHONE",
@@ -537,6 +548,7 @@
     "perm:android.permission.RECEIVE_BOOT_COMPLETED",
     "perm:android.permission.RECORD_AUDIO",
     "perm:android.permission.USE_BIOMETRIC",
+    "perm:android.permission.USE_PINNED_WINDOWING_LAYER",
     "perm:android.permission.VIBRATE",
     "perm:android.permission.WAKE_LOCK",
     "perm:android.permission.WRITE_CALENDAR",
