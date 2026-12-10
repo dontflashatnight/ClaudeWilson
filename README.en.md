@@ -40,6 +40,7 @@ ClaudeWilson is an offline, reversible Android workbench: it gates launches upfr
 - [Data cleanup and local identity](#data-cleanup-and-local-identity)
 - [FAQ](#faq)
 - [Privacy and boundaries](#privacy-and-boundaries)
+- [Community](#community)
 - [License](#license)
 
 **Part II — Engineering notes** (Java / shell assumed)
@@ -553,6 +554,10 @@ Support levels:
 - `/system/bin/su` remains on disk: KernelSU's direct-su architecture. Hiding it inside the target is not the same as removing the file.
 - Closing the region restores the **baseline of the first apply**, not "the previous region" and not factory settings.
 - A region change discards the current space's manual SIM overrides; they are not restored if the apply fails.
+
+## Community
+
+- [LINUX DO](https://linux.do/)
 
 ## License
 

@@ -40,6 +40,7 @@ ClaudeWilson 是一个离线、可逆的 Android 环境对齐与观测工作台�
 - [数据清理与本地身份](#数据清理与本地身份)
 - [常见问题](#常见问题)
 - [隐私与边界](#隐私与边界)
+- [Community](#community)
 - [许可证](#许可证)
 
 **第二部分 · 工程说明**（假设你会读 Java / shell）
@@ -550,6 +551,10 @@ adb install -r app/out/build-*/ClaudeWilson.apk
 - `/system/bin/su` 仍在磁盘：KernelSU direct-su 架构；目标进程内隐藏不等于磁盘不存在。
 - 关闭地区恢复的是**第一次 apply 的 baseline**，不是“上一个地区”，也不是出厂设置。
 - 换地区会丢弃当前空间的手动 SIM 覆盖；apply 失败时这些覆盖不会自动恢复。
+
+## Community
+
+- [LINUX DO](https://linux.do/)
 
 ## 许可证
 
