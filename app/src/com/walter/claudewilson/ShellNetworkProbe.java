@@ -13,6 +13,7 @@ final class ShellNetworkProbe implements Runnable {
     private static final int TASK_UDP = 4;
     private static final int TASK_QUICK_IPINFO = 5;
     private static final int TASK_QUICK_IPAPI = 6;
+    private static final int TASK_QUICK_NETCOFFEE = 7;
 
     private final int task;
     private final Object raceLock;
@@ -36,7 +37,7 @@ final class ShellNetworkProbe implements Runnable {
     // All endpoints are neutral whoami/geoip services. Whitelist is by host
     // suffix — redirects re-checked, nothing else can ever be fetched.
     private static final String[] NET_HOSTS = {
-            "ipinfo.io", "ip-api.com", "ipify.org", "icanhazip.com", "ident.me"};
+            "ip.net.coffee", "ipinfo.io", "ip-api.com", "ipify.org", "icanhazip.com", "ident.me"};
 
     static String httpGet(String url) throws Exception {
         return httpGet(url, 4000, 4500);
@@ -88,17 +89,63 @@ final class ShellNetworkProbe implements Runnable {
         return m.find() && "true".equals(m.group(1));
     }
 
-    /** First "country" field of an ipinfo/ip-api lookup for an arbitrary IP (v4 or v6). */
-    static String geoOf(String ip) {
+    static String jnum(String body, String key) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"" + key + "\"\\s*:\\s*(\\d+)")
+                .matcher(body);
+        return m.find() ? m.group(1) : "";
+    }
+
+    static String traceField(String body, String key) {
+        if (body == null || body.isEmpty()) return "";
+        String prefix = key + "=";
+        int start = 0;
+        int len = body.length();
+        while (start < len) {
+            int end = body.indexOf('\n', start);
+            if (end < 0) end = len;
+            String ln = body.substring(start, end).trim();
+            if (ln.startsWith(prefix)) {
+                return ln.substring(prefix.length()).trim();
+            }
+            start = end + 1;
+        }
+        return "";
+    }
+
+    static String validIso(String raw) {
+        if (raw == null) return "";
+        String cc = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if (cc.length() != 2) return "";
+        char c0 = cc.charAt(0), c1 = cc.charAt(1);
+        if (c0 < 'A' || c0 > 'Z' || c1 < 'A' || c1 > 'Z') return "";
+        if ("XX".equals(cc) || "T1".equals(cc)) return "";
+        return cc;
+    }
+
+    private static String netCoffeeGeo(String ip) {
+        if (ip == null || ip.isEmpty()) return "";
         try {
-            String cc = jfield(httpGet("https://ipinfo.io/" + ip + "/json", 3000, 3500), "country");
+            String j = httpGet("https://ip.net.coffee/api/geoip/" + ip, 2500, 3000);
+            return validIso(jfield(j, "country_code"));
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** First valid 2-letter ISO from ip.net.coffee, ipinfo, or ip-api for an arbitrary IP. */
+    static String geoOf(String ip) {
+        String nc = netCoffeeGeo(ip);
+        if (!nc.isEmpty()) return nc;
+        try {
+            String cc = validIso(jfield(httpGet("https://ipinfo.io/" + ip + "/json", 3000, 3500), "country"));
             if (!cc.isEmpty()) return cc;
         } catch (Throwable ignored) {
         }
         try {
             String j = httpGet("http://ip-api.com/json/" + ip + "?fields=status,countryCode", 3000, 3500);
             if ("success".equals(jfield(j, "status"))) {
-                return jfield(j, "countryCode");
+                return validIso(jfield(j, "countryCode"));
             }
         } catch (Throwable ignored) {
         }
@@ -215,6 +262,9 @@ final class ShellNetworkProbe implements Runnable {
             case TASK_QUICK_IPAPI:
                 runQuickIpapi();
                 break;
+            case TASK_QUICK_NETCOFFEE:
+                runQuickNetCoffee();
+                break;
             default:
                 break;
         }
@@ -223,29 +273,77 @@ final class ShellNetworkProbe implements Runnable {
     private void runEgress() {
         String egIp = "", egCc = "", egCity = "", egTz = "", egOrg = "";
         boolean hosting = false, proxy = false;
+        // 1. Primary source: ip.net.coffee (Cloudflare edge trace + iprisk/geoip API)
+        String traceCc = "", riskCc = "", geoCc = "";
         try {
-            String j = httpGet("https://ipinfo.io/json", 4000, 4500);
-            egIp = jfield(j, "ip");
-            egCc = jfield(j, "country");
-            egCity = jfield(j, "city");
-            egTz = jfield(j, "timezone");
-            egOrg = jfield(j, "org");
+            String tr = httpGet("https://ip.net.coffee/cdn-cgi/trace", 3000, 3500);
+            egIp = traceField(tr, "ip");
+            traceCc = validIso(traceField(tr, "loc"));
         } catch (Throwable ignored) {
         }
+        if (!egIp.isEmpty()) {
+            try {
+                String r = httpGet("https://ip.net.coffee/api/iprisk/" + egIp, 3000, 3500);
+                riskCc = validIso(jfield(r, "countryCode"));
+                egCity = jfield(r, "city");
+                egTz = jfield(r, "timezone");
+                String asOrg = jfield(r, "asOrganization");
+                if (asOrg.isEmpty()) asOrg = jfield(r, "company_name");
+                String asn = jnum(r, "asn");
+                if (!asn.isEmpty() && !asOrg.isEmpty()) egOrg = "AS" + asn + " " + asOrg;
+                else if (!asOrg.isEmpty()) egOrg = asOrg;
+                hosting = jbool(r, "is_datacenter");
+                proxy = jbool(r, "is_proxy") || jbool(r, "is_vpn") || jbool(r, "is_tor");
+            } catch (Throwable ignored) {
+            }
+            if (riskCc.isEmpty() || (!traceCc.isEmpty() && !traceCc.equals(riskCc)) || egOrg.isEmpty()) {
+                try {
+                    String g = httpGet("https://ip.net.coffee/api/geoip/" + egIp, 2500, 3000);
+                    geoCc = validIso(jfield(g, "country_code"));
+                    if (egCity.isEmpty()) egCity = jfield(g, "city");
+                    if (egOrg.isEmpty()) egOrg = jfield(g, "isp");
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!traceCc.isEmpty() && traceCc.equals(riskCc)) {
+                egCc = traceCc;
+            } else if (!geoCc.isEmpty() && (geoCc.equals(traceCc) || geoCc.equals(riskCc))) {
+                egCc = geoCc;
+            } else if (!traceCc.isEmpty()) {
+                egCc = traceCc;
+            } else if (!geoCc.isEmpty()) {
+                egCc = geoCc;
+            } else if (!riskCc.isEmpty()) {
+                egCc = riskCc;
+            }
+        }
+        // 2. Fallback: ipinfo.io (only if primary missed IP/country/org)
+        if (egIp.isEmpty() || egCc.isEmpty() || egOrg.isEmpty()) {
+            try {
+                String j = httpGet("https://ipinfo.io/json", 3500, 4000);
+                if (egIp.isEmpty()) egIp = jfield(j, "ip");
+                if (egCc.isEmpty()) egCc = validIso(jfield(j, "country"));
+                if (egCity.isEmpty()) egCity = jfield(j, "city");
+                if (egTz.isEmpty()) egTz = jfield(j, "timezone");
+                if (egOrg.isEmpty()) egOrg = jfield(j, "org");
+            } catch (Throwable ignored) {
+            }
+        }
+        // 3. Fallback: ip-api.com
         if (egIp.isEmpty() || egCc.isEmpty() || egOrg.isEmpty()) {
             try {
                 String j = httpGet("http://ip-api.com/json/?fields=status,query,"
-                        + "countryCode,city,timezone,as,isp,org,proxy,hosting", 4000, 4500);
+                        + "countryCode,city,timezone,as,isp,org,proxy,hosting", 3500, 4000);
                 if ("success".equals(jfield(j, "status"))) {
                     if (egIp.isEmpty()) egIp = jfield(j, "query");
-                    if (egCc.isEmpty()) egCc = jfield(j, "countryCode");
+                    if (egCc.isEmpty()) egCc = validIso(jfield(j, "countryCode"));
                     if (egCity.isEmpty()) egCity = jfield(j, "city");
                     if (egTz.isEmpty()) egTz = jfield(j, "timezone");
                     if (egOrg.isEmpty()) egOrg = jfield(j, "as");
                     if (egOrg.isEmpty()) egOrg = jfield(j, "isp");
                     if (egOrg.isEmpty()) egOrg = jfield(j, "org");
-                    hosting = jbool(j, "hosting");
-                    proxy = jbool(j, "proxy");
+                    if (!hosting) hosting = jbool(j, "hosting");
+                    if (!proxy) proxy = jbool(j, "proxy");
                 }
             } catch (Throwable ignored) {
             }
@@ -374,22 +472,47 @@ final class ShellNetworkProbe implements Runnable {
                 + (via.isEmpty() ? "" : " via=" + via));
     }
 
-    private void publishRaceResult(String ip, String cc) {
+    private void publishRaceResult(String ip, String cc, boolean primary) {
         if (raceLock == null || raceWinner == null || raceDone == null) {
             return;
         }
         String cleanIp = ip == null ? "" : ip.trim();
-        String cleanCc = cc == null ? "" : cc.trim().toUpperCase(java.util.Locale.ROOT);
+        String cleanCc = validIso(cc);
         synchronized (raceLock) {
-            if (cleanCc.length() == 2 && raceWinner[1].isEmpty()) {
-                raceWinner[0] = cleanIp;
-                raceWinner[1] = cleanCc;
-            } else if (!cleanIp.isEmpty() && raceWinner[0].isEmpty()) {
-                raceWinner[0] = cleanIp;
+            if (primary) {
+                raceDone[1] = 1;
+                if (!cleanCc.isEmpty()) {
+                    raceWinner[0] = cleanIp;
+                    raceWinner[1] = cleanCc;
+                } else if (!cleanIp.isEmpty() && raceWinner[0].isEmpty()) {
+                    raceWinner[0] = cleanIp;
+                }
+            } else {
+                if (!cleanCc.isEmpty() && raceWinner[3].isEmpty()) {
+                    raceWinner[2] = cleanIp;
+                    raceWinner[3] = cleanCc;
+                } else if (!cleanIp.isEmpty() && raceWinner[2].isEmpty()) {
+                    raceWinner[2] = cleanIp;
+                }
             }
             raceDone[0]++;
             raceLock.notifyAll();
         }
+    }
+
+    private void runQuickNetCoffee() {
+        String ip = "";
+        String cc = "";
+        try {
+            String tr = httpGet("https://ip.net.coffee/cdn-cgi/trace", 1800, 2000);
+            ip = traceField(tr, "ip");
+            cc = validIso(traceField(tr, "loc"));
+            if (!ip.isEmpty() && cc.isEmpty()) {
+                cc = netCoffeeGeo(ip);
+            }
+        } catch (Throwable ignored) {
+        }
+        publishRaceResult(ip, cc, true);
     }
 
     private void runQuickIpinfo() {
@@ -398,10 +521,10 @@ final class ShellNetworkProbe implements Runnable {
         try {
             String j = httpGet("https://ipinfo.io/json", 2000, 2200);
             ip = jfield(j, "ip");
-            cc = jfield(j, "country");
+            cc = validIso(jfield(j, "country"));
         } catch (Throwable ignored) {
         }
-        publishRaceResult(ip, cc);
+        publishRaceResult(ip, cc, false);
     }
 
     private void runQuickIpapi() {
@@ -412,33 +535,55 @@ final class ShellNetworkProbe implements Runnable {
                     2000, 2200);
             if ("success".equals(jfield(j, "status"))) {
                 ip = jfield(j, "query");
-                cc = jfield(j, "countryCode");
+                cc = validIso(jfield(j, "countryCode"));
             }
         } catch (Throwable ignored) {
         }
-        publishRaceResult(ip, cc);
+        publishRaceResult(ip, cc, false);
     }
 
     /**
-     * Concurrent dual-source egress race (ipinfo.io vs ip-api.com): returns {@code [ip, cc]} as
-     * soon as the first valid 2-letter country code arrives (typically 150-300ms).
+     * Concurrent tri-source egress race (ip.net.coffee primary, ipinfo.io + ip-api.com fallback).
+     * Returns immediately when ip.net.coffee succeeds; if a fallback finishes first, gives
+     * ip.net.coffee a short 650ms grace window before accepting the fallback so broadcast-IP
+     * mislabels in secondary GeoIP databases never override ip.net.coffee.
      */
     static String[] egressQuickRace(long maxWaitMs) {
         final Object lock = new Object();
-        final String[] winner = new String[]{"", ""};
-        final int[] done = new int[]{0};
+        // [0..1] = primary (ip.net.coffee) ip/cc; [2..3] = fallback (ipinfo/ip-api) ip/cc
+        final String[] winner = new String[]{"", "", "", ""};
+        // [0] = total finished threads (0..3); [1] = 1 when primary finished
+        final int[] done = new int[]{0, 0};
+        Thread t0 = new Thread(new ShellNetworkProbe(TASK_QUICK_NETCOFFEE, lock, winner, done),
+                "np-q0");
         Thread t1 = new Thread(new ShellNetworkProbe(TASK_QUICK_IPINFO, lock, winner, done),
                 "np-q1");
         Thread t2 = new Thread(new ShellNetworkProbe(TASK_QUICK_IPAPI, lock, winner, done),
                 "np-q2");
+        t0.setDaemon(true);
         t1.setDaemon(true);
         t2.setDaemon(true);
+        t0.start();
         t1.start();
         t2.start();
         long deadline = System.currentTimeMillis() + Math.max(500L, maxWaitMs);
+        long fallbackDeadline = 0L;
         synchronized (lock) {
-            while (winner[1].isEmpty() && done[0] < 2) {
-                long rem = deadline - System.currentTimeMillis();
+            while (winner[1].isEmpty() && done[0] < 3) {
+                long now = System.currentTimeMillis();
+                if (!winner[3].isEmpty()) {
+                    if (done[1] != 0) {
+                        break;
+                    }
+                    if (fallbackDeadline == 0L) {
+                        fallbackDeadline = Math.min(deadline, now + 650L);
+                    }
+                    if (now >= fallbackDeadline) {
+                        break;
+                    }
+                }
+                long target = fallbackDeadline > 0L ? Math.min(deadline, fallbackDeadline) : deadline;
+                long rem = target - now;
                 if (rem <= 0L) {
                     break;
                 }
@@ -448,7 +593,14 @@ final class ShellNetworkProbe implements Runnable {
                     break;
                 }
             }
-            return new String[]{safeToken(winner[0]), safeToken(winner[1])};
+            if (!winner[1].isEmpty()) {
+                return new String[]{safeToken(winner[0]), safeToken(winner[1])};
+            }
+            if (!winner[3].isEmpty()) {
+                return new String[]{safeToken(winner[2]), safeToken(winner[3])};
+            }
+            String bestIp = !winner[0].isEmpty() ? winner[0] : winner[2];
+            return new String[]{safeToken(bestIp), ""};
         }
     }
 

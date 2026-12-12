@@ -171,7 +171,14 @@ final class Dashboard extends UiSection {
         network = new NetworkPanel(this, root, () -> regionIdx >= 0
                 ? Regions.ALL.get(regionIdx).iso.toUpperCase(Locale.ROOT) : null);
         dataClean = new DataCleanPanel(this, root,
-                () -> regionIdx >= 0 && Targets.current().hooksEnabled(), this::rescan);
+                () -> regionIdx >= 0 && Targets.current().hooksEnabled(),
+                () -> {
+                    if (personaPanel != null) {
+                        personaPanel.rotateIdentityForAccountSwitch(this::rescan);
+                    } else {
+                        rescan();
+                    }
+                });
         personaPanel = new PersonaPanel(this, this::render, this::uid,
                 () -> playCountry, () -> applyLog, () -> riskModel);
         personaPanel.setWorkbenchActions(new PersonaPanel.WorkbenchActions() {
@@ -1160,7 +1167,12 @@ final class Dashboard extends UiSection {
                         Audit.record(screen, "identity-reset", result);
                         if (result.startsWith("ok")) {
                             screen.riskModel = null;
-                            screen.startScan(false);
+                            if (screen.personaPanel != null) {
+                                screen.personaPanel.rotateIdentityForAccountSwitch(
+                                        () -> screen.startScan(false));
+                            } else {
+                                screen.startScan(false);
+                            }
                         }
                     });
                 }, "identity-reset").start());

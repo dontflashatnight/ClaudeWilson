@@ -365,6 +365,42 @@ public final class NetworkRules {
         return new java.util.ArrayList<String>(found);
     }
 
+    /**
+     * True when a Java system property key exposes HTTP, HTTPS, FTP, or SOCKS proxy settings
+     * (including standard dotless {@code socksProxyHost}/{@code socksProxyPort}/{@code socksProxyVersion}
+     * and legacy {@code proxyHost}/{@code proxyPort}).
+     */
+    public static boolean isProxySystemProperty(String key) {
+        if (key == null || key.isEmpty()) {
+            return false;
+        }
+        String k = key.trim().toLowerCase(Locale.ROOT);
+        return k.startsWith("http.proxy")
+                || k.startsWith("https.proxy")
+                || k.startsWith("socks.proxy")
+                || k.startsWith("ftp.proxy")
+                || k.startsWith("socksproxy")
+                || "socksnonproxyhosts".equals(k)
+                || "proxyhost".equals(k)
+                || "proxyport".equals(k)
+                || "proxyset".equals(k)
+                || "http.nonproxyhosts".equals(k)
+                || "https.nonproxyhosts".equals(k)
+                || "ftp.nonproxyhosts".equals(k);
+    }
+
+    /** True when an Android Settings.Global/Secure/System key exposes system HTTP/SOCKS proxy state. */
+    public static boolean isProxySettingKey(String key) {
+        if (key == null || key.isEmpty()) {
+            return false;
+        }
+        String k = key.trim().toLowerCase(Locale.ROOT);
+        return "http_proxy".equals(k)
+                || "socks_proxy".equals(k)
+                || k.startsWith("global_http_proxy_")
+                || "recommended_global_http_proxy_pac".equals(k);
+    }
+
     private static String cleanIfaceToken(String raw) {
         if (raw == null) {
             return "";

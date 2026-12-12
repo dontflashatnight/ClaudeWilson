@@ -106,6 +106,13 @@ final class IdentityHooks {
             for (String getter : getters) {
                 constant(info, getter, installer);
             }
+            // PackageInstaller.PACKAGE_SOURCE_STORE = 2 (aligns with com.android.vending).
+            XposedBridge.hookAllMethods(info, "getPackageSource",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    param.setResult(Integer.valueOf(2));
+                }
+            });
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook installer: " + t);
         }
@@ -119,7 +126,167 @@ final class IdentityHooks {
             }
         }
         hookAdvertisingId(loader, config);
+        hookAppSetId(loader, config, targetPackage);
         hookInstallReferrer(loader);
+    }
+
+    private static final String APPSET_CALLBACK_DESC =
+            "com.google.android.gms.appset.internal.IAppSetIdCallback";
+    private static final ThreadLocal<Object> APPSET_PARCEL = new ThreadLocal<Object>();
+
+    /**
+     * Aligns GMS AppSet ID (play-services-appset) with persona seed + target package
+     * {@code firstInstallTime}: stable within one install, auto-rotates on uninstall+reinstall
+     * and on persona/account identity reset.
+     *
+     * <p>Covers three layers so R8-obfuscated apps (where {@code AppSetIdInfo} is renamed) are
+     * still 100% protected:
+     * <ol>
+     *   <li>GMS Binder IPC ({@code Parcel.enforceInterface(IAppSetIdCallback)} + {@code readString});</li>
+     *   <li>Local fallback store ({@code SharedPreferencesImpl.getString("app_set_id", ...)});</li>
+     *   <li>Unobfuscated {@code com.google.android.gms.appset.AppSetIdInfo.getId()}.</li>
+     * </ol>
+     */
+    private static void hookAppSetId(final ClassLoader loader, final HookConfig config,
+                                     final String targetPackage) {
+        if (config.androidId == null || config.androidId.trim().isEmpty()) {
+            return;
+        }
+        final String[] cachedId = new String[1];
+        final java.util.concurrent.Callable<String> resolver = new java.util.concurrent.Callable<String>() {
+            @Override public String call() {
+                String id = cachedId[0];
+                if (id == null) {
+                    long installTime = 0L;
+                    try {
+                        android.content.Context ctx = HookContext.app(loader);
+                        if (ctx != null && targetPackage != null && !targetPackage.isEmpty()) {
+                            android.content.pm.PackageInfo pi =
+                                    ctx.getPackageManager().getPackageInfo(targetPackage, 0);
+                            if (pi != null && pi.firstInstallTime > 0L) {
+                                installTime = pi.firstInstallTime;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    id = com.walter.claudewilson.model.PersonaSynth.appSetId(
+                            config.androidId, installTime);
+                    cachedId[0] = id;
+                }
+                return id;
+            }
+        };
+
+        // Layer 1: Obfuscation-proof GMS Binder IPC (IAppSetIdCallback SafeParcelable response).
+        try {
+            Class<?> parcelCls = XposedHelpers.findClass("android.os.Parcel", loader);
+            XposedBridge.hookAllMethods(parcelCls, "enforceInterface",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.getThrowable() != null) return;
+                    if (param.args != null && param.args.length > 0
+                            && APPSET_CALLBACK_DESC.equals(param.args[0])) {
+                        APPSET_PARCEL.set(param.thisObject);
+                    } else if (APPSET_PARCEL.get() == param.thisObject) {
+                        APPSET_PARCEL.remove();
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(parcelCls, "recycle",
+                    new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (APPSET_PARCEL.get() == param.thisObject) {
+                        APPSET_PARCEL.remove();
+                    }
+                }
+            });
+            XC_MethodHook readStrHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (APPSET_PARCEL.get() != param.thisObject) return;
+                    Object res = param.getResult();
+                    if (!(res instanceof String) || !looksLikeUuid((String) res)) return;
+                    try {
+                        String synth = resolver.call();
+                        if (synth != null && !synth.isEmpty()) {
+                            param.setResult(synth);
+                            APPSET_PARCEL.remove();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            };
+            XposedBridge.hookAllMethods(parcelCls, "readString", readStrHook);
+            XposedBridge.hookAllMethods(parcelCls, "readString16", readStrHook);
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook appset-ipc: " + t);
+            }
+        }
+
+        // Layer 2: Obfuscation-proof local fallback store (app_set_id_storage.xml).
+        try {
+            Class<?> spImpl = XposedHelpers.findClass("android.app.SharedPreferencesImpl", loader);
+            XposedBridge.hookAllMethods(spImpl, "getString",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.args == null || param.args.length == 0
+                            || !"app_set_id".equals(param.args[0])) {
+                        return;
+                    }
+                    try {
+                        String synth = resolver.call();
+                        if (synth != null && !synth.isEmpty()) {
+                            param.setResult(synth);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook appset-sp: " + t);
+            }
+        }
+
+        // Layer 3: Direct hook for unobfuscated apps exposing AppSetIdInfo.
+        try {
+            Class<?> info = XposedHelpers.findClassIfExists(
+                    "com.google.android.gms.appset.AppSetIdInfo", loader);
+            if (info != null) {
+                XposedBridge.hookAllMethods(info, "getId",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        try {
+                            String synth = resolver.call();
+                            if (synth != null && !synth.isEmpty()) {
+                                param.setResult(synth);
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook appset: " + t);
+            }
+        }
+    }
+
+    private static boolean looksLikeUuid(String s) {
+        if (s == null || s.length() != 36) return false;
+        if (s.charAt(8) != '-' || s.charAt(13) != '-'
+                || s.charAt(18) != '-' || s.charAt(23) != '-') {
+            return false;
+        }
+        for (int i = 0; i < 36; i++) {
+            if (i == 8 || i == 13 || i == 18 || i == 23) continue;
+            char c = s.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+                    || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        return true;
     }
 
     /** Aligns GMS Advertising ID with the active persona seed so personas do not share an ad ID. */

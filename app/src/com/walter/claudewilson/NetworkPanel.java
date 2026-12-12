@@ -503,7 +503,7 @@ final class NetworkPanel extends UiSection {
         new Thread(() -> {
             try {
                 com.walter.claudewilson.model.TargetSpec target = Targets.current();
-                String raw = NetworkActions.probe(getPackageName(), target);
+                String raw = NetworkActions.probe(getPackageName(), target, Dashboard.activeUserId());
                 NetworkAssessment.Result result = NetworkAssessment.evaluate(
                         raw, getSharedPreferences("apply", 0), expectedRegion.get(),
                         target.displayName(), TablesLoader.load(getApplicationContext()),

@@ -382,6 +382,112 @@ public final class PersonaSynth {
         }
     }
 
+    /**
+     * Derives a deterministic RFC 4122 UUIDv4 Google Play AppSet ID from the persona's seed AND
+     * the target package's {@code firstInstallTime}: stays stable across normal app updates and
+     * reboots, auto-rotates on target uninstall+reinstall, and rotates on persona/account reset.
+     */
+    public static String appSetId(String seed, long firstInstallTime) {
+        if (seed == null || seed.trim().isEmpty()) {
+            return "";
+        }
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            String material = "cw-appset:" + seed.trim() + ":" + Math.max(0L, firstInstallTime);
+            byte[] h = md.digest(material.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            h[6] = (byte) ((h[6] & 0x0F) | 0x40);
+            h[8] = (byte) ((h[8] & 0x3F) | 0x80);
+            return String.format(Locale.US,
+                    "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                    h[0] & 0xFF, h[1] & 0xFF, h[2] & 0xFF, h[3] & 0xFF,
+                    h[4] & 0xFF, h[5] & 0xFF,
+                    h[6] & 0xFF, h[7] & 0xFF,
+                    h[8] & 0xFF, h[9] & 0xFF,
+                    h[10] & 0xFF, h[11] & 0xFF, h[12] & 0xFF, h[13] & 0xFF,
+                    h[14] & 0xFF, h[15] & 0xFF);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** Derives a persona-aligned Build.BOOTLOADER string when device spoofing is active. */
+    public static String syntheticBootloader(String brand, String device, String model,
+                                             String buildId, String incremental) {
+        String br = brand == null ? "" : brand.trim().toLowerCase(Locale.ROOT);
+        String dev = sanitizeAlnum(device, "device").toLowerCase(Locale.ROOT);
+        String mdl = sanitizeAlnum(model, "MODEL").toUpperCase(Locale.ROOT);
+        String tag = shortBuildTag(buildId, incremental);
+        if (br.contains("google")) {
+            return dev + "-1.2-" + numericTail(incremental, buildId, 8);
+        }
+        if (br.contains("samsung")) {
+            String code = mdl.startsWith("SM") && mdl.length() > 2 ? mdl.substring(2) : mdl;
+            return code + "XXS1" + tag;
+        }
+        return dev + "-" + tag;
+    }
+
+    /** Derives a persona-aligned Build.getRadioVersion() baseband string when device spoofing is active. */
+    public static String syntheticRadioVersion(String brand, String device, String model,
+                                               String buildId, String incremental) {
+        String br = brand == null ? "" : brand.trim().toLowerCase(Locale.ROOT);
+        String mdl = sanitizeAlnum(model, "MODEL").toUpperCase(Locale.ROOT);
+        String tag = shortBuildTag(buildId, incremental);
+        if (br.contains("google")) {
+            String ymd = buildDate6(buildId);
+            return "g5300q-" + ymd + "-B-" + numericTail(incremental, buildId, 8);
+        }
+        if (br.contains("samsung")) {
+            String code = mdl.startsWith("SM") && mdl.length() > 2 ? mdl.substring(2) : mdl;
+            return code + "XXU1" + tag;
+        }
+        return "MPSS.DE.3.0-" + tag;
+    }
+
+    /** Derives a model-aligned MMS User-Agent string so TelephonyManager.getMmsUserAgent() never leaks host OEM. */
+    public static String syntheticMmsUserAgent(String model) {
+        if (model == null || model.trim().isEmpty()) {
+            return "Android-Mms/2.0";
+        }
+        String clean = model.trim().replaceAll("[^A-Za-z0-9._-]+", "-");
+        return clean.isEmpty() ? "Android-Mms/2.0" : (clean + "/Android-Mms/2.0");
+    }
+
+    private static String sanitizeAlnum(String raw, String fallback) {
+        if (raw == null) return fallback;
+        String s = raw.replaceAll("[^A-Za-z0-9]", "");
+        return s.isEmpty() ? fallback : s;
+    }
+
+    private static String shortBuildTag(String buildId, String incremental) {
+        String src = (incremental != null && !incremental.trim().isEmpty())
+                ? incremental.trim() : (buildId == null ? "A1B2C3" : buildId.trim());
+        String clean = src.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
+        if (clean.length() >= 6) {
+            return clean.substring(clean.length() - 6);
+        }
+        return (clean + "A1B2C3").substring(0, 6);
+    }
+
+    private static String numericTail(String incremental, String buildId, int digits) {
+        String src = (incremental != null ? incremental : "") + (buildId != null ? buildId : "");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c >= '0' && c <= '9') sb.append(c);
+        }
+        while (sb.length() < digits) sb.append('0');
+        return sb.substring(sb.length() - digits);
+    }
+
+    private static String buildDate6(String buildId) {
+        if (buildId != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{6})").matcher(buildId);
+            if (m.find()) return m.group(1);
+        }
+        return "250305";
+    }
+
     /** Partition build fingerprint properties checked by Android {@code Build.getFingerprintedPartitions()}. */
     public static final String[] PARTITION_FINGERPRINT_PROPS = {
             "ro.system.build.fingerprint",

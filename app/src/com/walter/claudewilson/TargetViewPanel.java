@@ -1836,7 +1836,7 @@ final class TargetViewPanel extends UiSection {
                 Lang.t("清空", "Clear", "クリア"),
                 true,
                 () -> {
-                    LedgerDb.get(this).clearSpace(target.id(), userId);
+                    LedgerIngestor.clearAll(this, target.id(), userId);
                     expandedLedgerRow = null;
                     expandedHttpKey = null;
                     expandedDiagKey = null;

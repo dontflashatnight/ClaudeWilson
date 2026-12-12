@@ -1986,10 +1986,12 @@
       "notes": "Dead Android < 11 low-RAM WebView ABI guard (k76/gz, SDK_INT < 30 unreachable on minSdk=32); no persona leak"
     },
     "api:Landroid/telephony/TelephonyManager;->getSimState": {
-      "category": "api",
-      "status": "IGNORED_NOISE",
-      "owner_files": [],
-      "notes": "Device lock / SIM-lock readiness check (h83/bx.BB: isDeviceSecure && simState not in {PIN,PUK,NET_LOCKED}); no carrier/region leak"
+      "category": "telephony",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/TelephonyHooks.java"
+      ],
+      "notes": "Returns SIM_STATE_READY (5) when synthetic SIM persona is active (!keepRealSim && simOperator non-empty)"
     },
     "perm:android.permission.DETECT_SCREEN_RECORDING": {
       "category": "perm",
@@ -2002,6 +2004,297 @@
       "status": "IGNORED_NOISE",
       "owner_files": [],
       "notes": "Android 17 (targetSdk=37) pinned windowing layer UI permission; non-persona capability"
+    },
+    "api:Lcom/google/android/gms/appset/AppSetIdInfo;->getId": {
+      "category": "identity",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/IdentityHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Synthesizes deterministic UUIDv4 from persona androidId + package firstInstallTime; auto-rotates on reinstall or DataClean/account switch"
+    },
+    "api:Landroid/content/pm/InstallSourceInfo;->getInitiatingPackageName": {
+      "category": "identity",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/IdentityHooks.java"
+      ],
+      "notes": "Spoofed to com.android.vending by hookInstaller"
+    },
+    "api:Landroid/content/pm/InstallSourceInfo;->getPackageSource": {
+      "category": "identity",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/IdentityHooks.java"
+      ],
+      "notes": "Spoofed to PackageInstaller.PACKAGE_SOURCE_STORE (2) by hookInstaller"
+    },
+    "api:Landroid/content/pm/InstallSourceInfo;->getInitiatingPackageSigningInfo": {
+      "category": "identity",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Installer signing certificate metadata; non-persona Play package signature check"
+    },
+    "api:Landroid/net/LinkProperties;->getDnsServers": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/NetworkHooks.java"
+      ],
+      "notes": "Rewrites fake-IP/tunnel DNS (172.19.x / 198.18.x) on VPN LinkProperties"
+    },
+    "api:Landroid/net/wifi/WifiInfo;->getFrequency": {
+      "category": "wifi",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/WifiHooks.java"
+      ],
+      "notes": "Populated on synthetic WifiInfo returned by WifiHooks.connectionInfo"
+    },
+    "api:Landroid/net/wifi/WifiInfo;->getLinkSpeed": {
+      "category": "wifi",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/WifiHooks.java"
+      ],
+      "notes": "Populated on synthetic WifiInfo returned by WifiHooks.connectionInfo"
+    },
+    "api:Landroid/net/wifi/WifiInfo;->getRssi": {
+      "category": "wifi",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/WifiHooks.java"
+      ],
+      "notes": "Populated on synthetic WifiInfo returned by WifiHooks.connectionInfo"
+    },
+    "api:Landroid/net/wifi/WifiInfo;->getWifiStandard": {
+      "category": "wifi",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/WifiHooks.java"
+      ],
+      "notes": "Populated on synthetic WifiInfo returned by WifiHooks.connectionInfo"
+    },
+    "api:Landroid/os/Build;->BOOTLOADER": {
+      "category": "build",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BuildHooks.java",
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Aligned with spoofed model when device model spoofing is enabled; untouched on native model"
+    },
+    "api:Landroid/os/Build;->ODM_SKU": {
+      "category": "build",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BuildHooks.java",
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java"
+      ],
+      "notes": "Aligned with spoofed model SKU when device model spoofing is enabled; untouched on native model"
+    },
+    "api:Landroid/os/Build;->getRadioVersion": {
+      "category": "build",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BuildHooks.java",
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Aligned with spoofed model baseband when device model spoofing is enabled; untouched on native model"
+    },
+    "api:Landroid/os/Build;->STRONGBOX_MANUFACTURER": {
+      "category": "build",
+      "status": "DEAD_BOUNDARY",
+      "owner_files": [],
+      "notes": "Hardware StrongBox secure element manufacturer (API 35+); tied to hardware key attestation"
+    },
+    "api:Landroid/os/Build;->STRONGBOX_MODEL": {
+      "category": "build",
+      "status": "DEAD_BOUNDARY",
+      "owner_files": [],
+      "notes": "Hardware StrongBox secure element model (API 35+); tied to hardware key attestation"
+    },
+    "api:Landroid/os/Build$VERSION;->MEDIA_PERFORMANCE_CLASS": {
+      "category": "build",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Android media hardware performance class integer; non-persona capability"
+    },
+    "api:Landroid/os/Build$VERSION;->PREVIEW_SDK_INT": {
+      "category": "build",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Standard Android SDK preview integer (0 on release builds)"
+    },
+    "api:Landroid/system/Os;->lstat": {
+      "category": "root_artifact",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/RootArtifactHooks.java"
+      ],
+      "notes": "Hides root/LSPosed/su paths with ENOENT alongside Os.stat and Os.open"
+    },
+    "api:Landroid/telephony/TelephonyManager;->isDataRoamingEnabled": {
+      "category": "telephony",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/TelephonyHooks.java"
+      ],
+      "notes": "Aligned with persona roaming state alongside isNetworkRoaming"
+    },
+    "api:Landroid/telephony/TelephonyManager;->hasIccCard": {
+      "category": "telephony",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/TelephonyHooks.java"
+      ],
+      "notes": "Returns true when synthetic SIM persona is active (!keepRealSim && simOperator non-empty)"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getTypeAllocationCode": {
+      "category": "telephony",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/TelephonyHooks.java"
+      ],
+      "notes": "Returns null when device model spoofing is active to avoid real hardware IMEI-TAC mismatch"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getMmsUserAgent": {
+      "category": "telephony",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/TelephonyHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Aligned with spoofed Build.MODEL when device model spoofing is active"
+    },
+    "api:Landroid/telephony/SubscriptionManager;->getDefaultSubscriptionId": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Local integer subscription id only; all carrier/region fields are hooked"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getActiveModemCount": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Modem slot count hardware capability; no carrier/region leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getCardIdForDefaultEuicc": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Local eUICC card slot index integer; no carrier/region leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getDataState": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Cellular data link state enum; no carrier/region leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getPhoneCount": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "SIM slot count hardware capability; no carrier/region leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getSignalStrength": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Cellular signal level; no carrier/region leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getSupportedModemCount": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Supported modem count hardware capability; no carrier/region leak"
+    },
+    "api:Landroid/telephony/TelephonyManager;->isDataCapable": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Device cellular data capability boolean"
+    },
+    "api:Landroid/telephony/TelephonyManager;->isSmsCapable": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Device SMS capability boolean"
+    },
+    "api:Landroid/telephony/TelephonyManager;->isVoiceCapable": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Device voice capability boolean"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isEnabled": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth power state boolean; non-persona capability"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isLe2MPhySupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isLeAudioBroadcastSourceSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isLeAudioSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isLeCodedPhySupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isLeExtendedAdvertisingSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isLePeriodicAdvertisingSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isMultipleAdvertisementSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isOffloadedFilteringSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->isOffloadedScanBatchingSupported": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth LE hardware capability flag; non-persona"
+    },
+    "perm:android.permission.REQUEST_PASSWORD_COMPLEXITY": {
+      "category": "perm",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Screen lock complexity capability check in Lh32 integrity VM; non-persona"
     }
   }
 }

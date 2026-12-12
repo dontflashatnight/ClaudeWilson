@@ -2248,6 +2248,23 @@ final class PersonaPanel extends UiSection {
     }
 
     /**
+     * Rotates the active space's ANDROID_ID (and thus derived AdvertisingId &amp; AppSetId)
+     * after a destructive target data clean / identity reset, republishing the active payload.
+     */
+    void rotateIdentityForAccountSwitch(Runnable after) {
+        String user = currentUser.get();
+        if (user == null || !com.walter.claudewilson.model.ShellQuote.numeric(user)) {
+            user = "0";
+        }
+        persona.rotateAndroidId(user);
+        if (RegionSelection.regionIdx >= 0 && Targets.current().hooksEnabled()) {
+            publishPersona(false, after);
+        } else if (after != null) {
+            after.run();
+        }
+    }
+
+    /**
      * Sets the target-visible country hint without changing the selected region. The payload is
      * rebuilt and published; {@code after} runs on the UI thread once the config write returned.
      */

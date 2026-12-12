@@ -309,8 +309,8 @@
         [
           "api:LinkProperties.getDnsServers",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "NetworkHooks.java"
         ],
         [
           "api:LinkProperties.getHttpProxy",
@@ -351,8 +351,8 @@
         [
           "api:WifiInfo.getRssi",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "WifiHooks.java"
         ],
         [
           "api:WifiInfo.getSSID",
@@ -388,13 +388,13 @@
           "api:Build$VERSION.MEDIA_PERFORMANCE_CLASS",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:Build$VERSION.PREVIEW_SDK_INT",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:Build$VERSION.RELEASE",
@@ -718,7 +718,7 @@
           "api:TelephonyManager.getSignalStrength",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.getSimCarrierId",
@@ -759,8 +759,8 @@
         [
           "api:TelephonyManager.getSimState",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
+          "HOOKED",
+          "TelephonyHooks.java"
         ],
         [
           "api:TelephonyManager.getSubscriptionId",
@@ -778,7 +778,7 @@
           "api:TelephonyManager.isSmsCapable",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.registerTelephonyCallback",
@@ -1035,9 +1035,9 @@
       ]
     },
     "claude": {
-      "version_code": 26120719,
-      "version_name": "1.261207.19",
-      "signal_count": 149,
+      "version_code": 26121019,
+      "version_name": "1.261210.19",
+      "signal_count": 197,
       "signals": [
         [
           "meta:country",
@@ -1136,7 +1136,85 @@
           "IdentityHooks.java"
         ],
         [
+          "api:BluetoothAdapter.isEnabled",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isLe2MPhySupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isLeAudioBroadcastSourceSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isLeAudioSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isLeCodedPhySupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isLeExtendedAdvertisingSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isLePeriodicAdvertisingSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isMultipleAdvertisementSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isOffloadedFilteringSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:BluetoothAdapter.isOffloadedScanBatchingSupported",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:InstallSourceInfo.getInitiatingPackageName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:InstallSourceInfo.getInitiatingPackageSigningInfo",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "api:InstallSourceInfo.getInstallingPackageName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:InstallSourceInfo.getPackageSource",
           "TRIPWIRE_API",
           "HOOKED",
           "IdentityHooks.java"
@@ -1262,6 +1340,12 @@
           "IGNORED_NOISE"
         ],
         [
+          "api:ConnectivityManager.getDefaultProxy",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
           "api:ConnectivityManager.getLinkProperties",
           "TRIPWIRE_API",
           "HOOKED",
@@ -1274,10 +1358,40 @@
           "Audited"
         ],
         [
+          "api:LinkProperties.getDnsServers",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
           "api:LinkProperties.getHttpProxy",
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
+        ],
+        [
+          "api:LinkProperties.getInterfaceName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:LinkProperties.getLinkAddresses",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:LinkProperties.getRoutes",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:NetworkCapabilities.getTransportInfo",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "WifiHooks.java"
         ],
         [
           "api:NetworkCapabilities.hasCapability",
@@ -1290,6 +1404,30 @@
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
+        ],
+        [
+          "api:WifiInfo.getFrequency",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "WifiHooks.java"
+        ],
+        [
+          "api:WifiInfo.getLinkSpeed",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "WifiHooks.java"
+        ],
+        [
+          "api:WifiInfo.getRssi",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "WifiHooks.java"
+        ],
+        [
+          "api:WifiInfo.getWifiStandard",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "WifiHooks.java"
         ],
         [
           "api:WifiManager.createWifiLock",
@@ -1308,6 +1446,18 @@
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java"
+        ],
+        [
+          "api:Build$VERSION.MEDIA_PERFORMANCE_CLASS",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:Build$VERSION.PREVIEW_SDK_INT",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
         ],
         [
           "api:Build$VERSION.RELEASE",
@@ -1332,6 +1482,18 @@
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java"
+        ],
+        [
+          "api:Build.BOARD",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.BOOTLOADER",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / SystemPropertiesHooks.java"
         ],
         [
           "api:Build.BRAND",
@@ -1382,10 +1544,22 @@
           "BuildHooks.java"
         ],
         [
+          "api:Build.ODM_SKU",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / SystemPropertiesHooks.java"
+        ],
+        [
           "api:Build.PRODUCT",
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java"
+        ],
+        [
+          "api:Build.SKU",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / PersonaSynth.java"
         ],
         [
           "api:Build.SOC_MANUFACTURER",
@@ -1398,6 +1572,18 @@
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:Build.STRONGBOX_MANUFACTURER",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "DEAD_BOUNDARY"
+        ],
+        [
+          "api:Build.STRONGBOX_MODEL",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "DEAD_BOUNDARY"
         ],
         [
           "api:Build.SUPPORTED_64_BIT_ABIS",
@@ -1434,6 +1620,12 @@
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:Build.getRadioVersion",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / SystemPropertiesHooks.java"
         ],
         [
           "api:Debug.isDebuggerConnected",
@@ -1568,6 +1760,12 @@
           "RootArtifactHooks.java"
         ],
         [
+          "api:Os.lstat",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
           "api:Os.open",
           "TRIPWIRE_API",
           "HOOKED",
@@ -1592,10 +1790,40 @@
           "IGNORED_NOISE"
         ],
         [
+          "api:SubscriptionManager.getDefaultSubscriptionId",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "api:TelephonyManager.createForSubscriptionId",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getActiveModemCount",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getCardIdForDefaultEuicc",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getDataState",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getMmsUserAgent",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java / PersonaSynth.java"
         ],
         [
           "api:TelephonyManager.getNetworkCountryIso",
@@ -1616,7 +1844,19 @@
           "TelephonyHooks.java"
         ],
         [
+          "api:TelephonyManager.getPhoneCount",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "api:TelephonyManager.getPhoneType",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getSignalStrength",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
@@ -1646,7 +1886,37 @@
           "TelephonyHooks.java"
         ],
         [
+          "api:TelephonyManager.getSimSpecificCarrierId",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
           "api:TelephonyManager.getSimState",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getSupportedModemCount",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getTypeAllocationCode",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.hasIccCard",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.isDataCapable",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
@@ -1658,10 +1928,28 @@
           "IGNORED_NOISE"
         ],
         [
+          "api:TelephonyManager.isDataRoamingEnabled",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
           "api:TelephonyManager.isNetworkRoaming",
           "TRIPWIRE_API",
           "HOOKED",
           "TelephonyHooks.java / SystemBuild.java"
+        ],
+        [
+          "api:TelephonyManager.isSmsCapable",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.isVoiceCapable",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.registerTelephonyCallback",

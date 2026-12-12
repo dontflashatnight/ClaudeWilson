@@ -121,8 +121,45 @@ final class RootActions {
         }
         String enriched = enrichDynamicEnvironment(json);
         String out = writeConfig(target.configPath(), enriched);
+        ensureTelemetrySpool(target, Dashboard.activeUserId());
         cleanupLegacyTargetFiles(target);
         return out;
+    }
+
+    /**
+     * Provisions the zero-reboot, zero-target-residue SELinux-matched telemetry spool at
+     * {@code /data/local/tmp/claudewilson/telem/<target>.log} owned 0600 by the target UID with
+     * the target's exact {@code app_data_file} MCS label. Works immediately on temporary root.
+     */
+    void ensureTelemetrySpool(TargetSpec target, String userId) {
+        if (target == null || !ShellQuote.packageName(target.packageName())
+                || !RootShell.rootReady()) {
+            return;
+        }
+        String u = (userId != null && ShellQuote.numeric(userId)) ? userId : "0";
+        String pkg = target.packageName();
+        String spool = com.walter.claudewilson.model.TelemetryRingCodec.spoolPath(target.id());
+        String dir = com.walter.claudewilson.model.TelemetryRingCodec.SPOOL_DIR;
+        String pkgDir = "0".equals(u) ? "/data/data/" + pkg : "/data/user/" + u + "/" + pkg;
+        String script = "mkdir -p " + dir + " && chmod 777 " + CONFIG_DIR + " && chmod 711 " + dir
+                + " && P=/proc/1/root" + pkgDir + "; [ -d \"$P\" ] || P=" + pkgDir + "; "
+                + "[ -d \"$P\" ] || exit 0; "
+                + "F=" + spool + "; [ -f \"$F\" ] || : > \"$F\"; "
+                + "UG=$(stat -c '%u:%g' \"$P\" 2>/dev/null); "
+                + "SC=$(ls -Zd \"$P\" 2>/dev/null | awk '{print $1}'); "
+                + "[ -n \"$UG\" ] && chown \"$UG\" \"$F\" 2>/dev/null; "
+                + "chmod 600 \"$F\" 2>/dev/null; "
+                + "[ -n \"$SC\" ] && chcon \"$SC\" \"$F\" 2>/dev/null; true";
+        RootShell.run(script, 256, 3000L);
+    }
+
+    /** Truncates the telemetry spool file in place (preserving UID/SELinux label). */
+    void truncateTelemetrySpool(TargetSpec target) {
+        if (target == null || !RootShell.rootReady()) {
+            return;
+        }
+        String spool = com.walter.claudewilson.model.TelemetryRingCodec.spoolPath(target.id());
+        RootShell.run("[ -f " + spool + " ] && : > " + spool + " 2>/dev/null || true", 128, 2000L);
     }
 
     /**
@@ -255,12 +292,16 @@ final class RootActions {
             return;
         }
         String pkg = target.packageName();
-        String script = "rm -rf /data/data/" + pkg + "/cache/cw-telemetry "
-                + "/data/data/" + pkg + "/files/hookcheck.txt "
-                + "/data/data/" + pkg + "/files/hookcheck.*.txt "
-                + "/storage/emulated/*/Android/data/" + pkg + "/files/cw-hookcheck.txt "
-                + "/storage/emulated/*/Android/data/" + pkg + "/files/cw-hookcheck.*.txt "
-                + "2>/dev/null || true";
+        String script = "for R in /proc/1/root \"\"; do "
+                + "rm -rf $R/data/data/" + pkg + "/cache/cw-telemetry "
+                + "$R/data/data/" + pkg + "/files/hookcheck.txt "
+                + "$R/data/data/" + pkg + "/files/hookcheck.*.txt "
+                + "$R/data/user/*/" + pkg + "/cache/cw-telemetry "
+                + "$R/data/user/*/" + pkg + "/files/hookcheck.txt "
+                + "$R/data/user/*/" + pkg + "/files/hookcheck.*.txt "
+                + "$R/storage/emulated/*/Android/data/" + pkg + "/files/cw-hookcheck.txt "
+                + "$R/storage/emulated/*/Android/data/" + pkg + "/files/cw-hookcheck.*.txt "
+                + "2>/dev/null || true; done";
         RootShell.run(script, 64);
     }
 
