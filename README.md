@@ -239,7 +239,7 @@ Shizuku 第一次使用：在 Shizuku 应用里允许 ClaudeWilson；如果顶�
 - **线路**：住宅 IP 还是机房 IP；
 - **DNS**：国外域名是否走 fake-ip；
 - **IPv6**：是否有外部 IPv6 泄漏；
-- **UDP**：STUN / UDP 出口是否和 TCP 一致；
+- **UDP**：通过 STUN 比较 UDP 与 TCP 出口。DNS 回退仅供参考，无法判断时显示「出口未知」；
 - **节点**：目标域名是否命中代理规则；
 - **常开 VPN**：系统设置里的 always-on 状态。
 

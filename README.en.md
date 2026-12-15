@@ -241,7 +241,7 @@ Tap `scan`. The network card probes from the shell side:
 - **line**: residential or datacenter IP;
 - **DNS**: whether foreign domains resolve to fake-ip;
 - **IPv6**: whether external IPv6 leaks;
-- **UDP**: whether STUN / UDP egress matches TCP;
+- **UDP**: compares STUN and TCP egress. DNS fallback is informational. Inconclusive results show “Unknown”.
 - **node**: whether target domains hit the proxy rules;
 - **always-on VPN**: the system switch.
 
