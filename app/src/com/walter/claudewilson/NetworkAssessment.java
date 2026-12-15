@@ -236,31 +236,35 @@ final class NetworkAssessment {
         }
 
         // 3. UDP / STUN evaluation
-        String uip = ud.get("ip");
+        String uip = nn(ud.get("ip"));
         String ucc = nn(ud.get("cc")).toUpperCase(Locale.ROOT);
         String uvia = nn(ud.get("via"));
+        String source = "dns53".equals(uvia) ? Lang.t("DNS 回退", "DNS fallback")
+                : "stun".equals(uvia) ? "STUN" : "UDP";
+        String udpDetail = source + " " + uip + (ucc.isEmpty() ? "" : " (" + ucc + ")");
         int udpState;
         String udpLabel;
-        String udpDetail;
-        if (uip == null || uip.isEmpty()) {
-            udpState = -1;
-            udpLabel = "—";
-            udpDetail = "STUN unread";
-        } else if ("timeout".equals(uip) || "err".equals(uip)) {
-            udpState = 1;
-            udpLabel = Lang.t("已阻断", "Blocked", "遮断");
-            udpDetail = "STUN " + uip + Lang.t(" · 无 UDP 泄露面", " · no UDP leak surface", " · 漏洩なし");
-        } else if (uip.equals(egIp)) {
-            udpState = 1;
-            udpLabel = Lang.t("同出口", "Aligned", "同出口");
-            udpDetail = "STUN " + uip + (ucc.isEmpty() ? "" : " (" + ucc + ")");
-        } else {
-            boolean same = !ucc.isEmpty() && !egCc.isEmpty() && ucc.equalsIgnoreCase(egCc);
-            udpState = same ? 1 : 0;
-            udpLabel = same ? Lang.t("同国出口", "Same CC", "同国")
-                    : Lang.t("跨国泄露", "Leaked", "実出口");
-            udpDetail = "STUN " + uip + (ucc.isEmpty() ? "" : " (" + ucc + ")")
-                    + (uvia.isEmpty() ? "" : " [" + uvia + "]");
+        switch (NetworkRules.classifyUdp(uvia, uip, ucc, egIp, egCc)) {
+            case SAME_IP:
+                udpState = 1;
+                udpLabel = Lang.t("同出口", "Aligned", "同出口");
+                break;
+            case SAME_COUNTRY:
+                udpState = 1;
+                udpLabel = Lang.t("同国出口", "Same CC", "同国");
+                break;
+            case CROSS_COUNTRY:
+                udpState = 0;
+                udpLabel = Lang.t("跨国泄露", "Leaked", "実出口");
+                break;
+            default:
+                udpState = -1;
+                udpLabel = Lang.t("出口未知", "Unknown");
+                if (uip.isEmpty()) {
+                    udpLabel = "—";
+                    udpDetail = "STUN unread";
+                }
+                break;
         }
 
         // 4. Target App Route Verification (RSI universal tool-agnostic classifier)

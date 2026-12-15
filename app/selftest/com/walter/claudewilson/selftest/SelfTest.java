@@ -17,6 +17,7 @@ import com.walter.claudewilson.model.CoordinateParser;
 import com.walter.claudewilson.model.DiagnosticClassifier;
 import com.walter.claudewilson.model.NetworkFacts;
 import com.walter.claudewilson.model.NetworkRules;
+import com.walter.claudewilson.model.NetworkRules.UdpVerdict;
 import com.walter.claudewilson.model.PlatformFacts;
 import com.walter.claudewilson.model.PersonaSalt;
 import com.walter.claudewilson.model.PersonaSynth;
@@ -3902,6 +3903,24 @@ public final class SelfTest {
                         AppVisibilityPolicy.sanitizeDefaultInputMethod(
                                 "com.sohu.inputmethod.sogou/.SogouIME",
                                 AppVisibilityPolicy.MODE_ALLOWLIST, allow, extra, true, "com.anthropic.claude")));
+
+        String tcpIp = "192.0.2.1";
+        String udpIp = "198.51.100.1";
+        check("DNS fallback cannot establish UDP egress, even for a matching IP",
+                NetworkRules.classifyUdp("dns53", "2001:db8::1", "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("dns53", udpIp, "DE", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("dns53", tcpIp, "US", tcpIp, "US") == UdpVerdict.UNKNOWN);
+        check("Missing STUN evidence is neither a leak nor proof of blocking",
+                NetworkRules.classifyUdp("", "timeout", "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("", "err", "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("", udpIp, "DE", tcpIp, "US") == UdpVerdict.UNKNOWN);
+        check("Different STUN IPs need both countries for comparison",
+                NetworkRules.classifyUdp("stun", udpIp, "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("stun", udpIp, "DE", tcpIp, "") == UdpVerdict.UNKNOWN);
+        check("STUN distinguishes same IP, same country and confirmed country mismatch",
+                NetworkRules.classifyUdp("stun", tcpIp, "", tcpIp, "") == UdpVerdict.SAME_IP
+                        && NetworkRules.classifyUdp("stun", udpIp, "us", tcpIp, "US") == UdpVerdict.SAME_COUNTRY
+                        && NetworkRules.classifyUdp("stun", udpIp, "DE", tcpIp, "US") == UdpVerdict.CROSS_COUNTRY);
 
         check("NetworkRules.uidInRanges parses VPN UidRanges and catches excluded target UID",
                 !NetworkRules.uidInRanges(10229, "[0-10228, 10230-99999]")

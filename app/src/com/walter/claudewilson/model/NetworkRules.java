@@ -15,6 +15,18 @@ import java.util.Locale;
  * </ul>
  */
 public final class NetworkRules {
+    public enum UdpVerdict { UNKNOWN, SAME_IP, SAME_COUNTRY, CROSS_COUNTRY }
+
+    /** A DNS TXT fallback may identify a recursive resolver, even when its IP matches. */
+    public static UdpVerdict classifyUdp(String via, String ip, String cc, String egIp, String egCc) {
+        if (!"stun".equals(via) || !isValidIpLiteral(ip) || !isValidIpLiteral(egIp)) {
+            return UdpVerdict.UNKNOWN;
+        }
+        if (ip.equals(egIp)) return UdpVerdict.SAME_IP;
+        if (cc == null || cc.isEmpty() || egCc == null || egCc.isEmpty()) return UdpVerdict.UNKNOWN;
+        return cc.equalsIgnoreCase(egCc) ? UdpVerdict.SAME_COUNTRY : UdpVerdict.CROSS_COUNTRY;
+    }
+
     public static final int V6_CLEAN_NONE = 1;
     public static final int V6_TUNNEL_ALIGNED = 2;
     public static final int V6_LEAK_LOCAL = 3;
