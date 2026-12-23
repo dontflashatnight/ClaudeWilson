@@ -67,38 +67,89 @@ final class ShellNetworkProbe implements Runnable {
         return spec != null ? spec.egressProbeDomains() : Collections.<String>emptyList();
     }
 
+    /**
+     * Disables process-wide HTTP keep-alive pooling and DNS caching for the long-lived
+     * {@code Bridge guard} daemon. Must be called before the first {@link java.net.URL}
+     * connection so Android ART's {@code com.android.okhttp.ConnectionPool} initializes with
+     * zero idle connections and never reuses a pre-VPN {@code wlan0} socket after a tunnel switch.
+     */
+    static void disablePersistentConnections() {
+        try {
+            System.setProperty("http.keepAlive", "false");
+            System.setProperty("http.maxConnections", "0");
+            System.setProperty("networkaddress.cache.ttl", "0");
+            System.setProperty("networkaddress.cache.negative.ttl", "0");
+        } catch (Throwable ignored) {
+        }
+        try {
+            java.security.Security.setProperty("networkaddress.cache.ttl", "0");
+            java.security.Security.setProperty("networkaddress.cache.negative.ttl", "0");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Evicts idle HTTP/HTTPS sockets (including HTTP/2 connections) from Android ART's shared
+     * OkHttp connection pool and flushes ART's {@code InetAddress} DNS cache so probes after a
+     * route or VPN transition always dial fresh sockets over the active interface.
+     */
+    static void resetNetworkState() {
+        try {
+            Class<?> poolCls = Class.forName("com.android.okhttp.ConnectionPool");
+            Object pool = poolCls.getMethod("getDefault").invoke(null);
+            if (pool != null) {
+                poolCls.getMethod("evictAll").invoke(pool);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> inetCls = Class.forName("java.net.InetAddress");
+            inetCls.getMethod("clearDnsCache").invoke(null);
+        } catch (Throwable ignored) {
+        }
+    }
+
     static String httpGet(String url) throws Exception {
         return httpGet(url, 4000, 4500);
     }
 
     static String httpGet(String url, int connectMs, int readMs) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
-                new java.net.URL(url).openConnection();
-        c.setConnectTimeout(connectMs);
-        c.setReadTimeout(readMs);
-        c.setInstanceFollowRedirects(false);
+        String currentUrl = url;
         for (int hops = 0; hops < 4; hops++) {
-            String host = c.getURL().getHost().toLowerCase(java.util.Locale.ROOT);
-            if (!NetworkRules.isAllowedProbeHost(host, ALL_TARGET_HOSTS)) {
-                throw new SecurityException("host not whitelisted: " + host);
-            }
-            int rc = c.getResponseCode();
-            if (rc >= 300 && rc < 400 && c.getHeaderField("Location") != null) {
-                c = (java.net.HttpURLConnection)
-                        new java.net.URL(c.getHeaderField("Location")).openConnection();
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                    new java.net.URL(currentUrl).openConnection();
+            try {
                 c.setConnectTimeout(connectMs);
                 c.setReadTimeout(readMs);
                 c.setInstanceFollowRedirects(false);
-                continue;
+                c.setUseCaches(false);
+                c.setRequestProperty("Connection", "close");
+                String host = c.getURL().getHost().toLowerCase(java.util.Locale.ROOT);
+                if (!NetworkRules.isAllowedProbeHost(host, ALL_TARGET_HOSTS)) {
+                    throw new SecurityException("host not whitelisted: " + host);
+                }
+                int rc = c.getResponseCode();
+                if (rc >= 300 && rc < 400) {
+                    String loc = c.getHeaderField("Location");
+                    if (loc != null && !loc.isEmpty()) {
+                        currentUrl = new java.net.URL(c.getURL(), loc).toString();
+                        continue;
+                    }
+                }
+                java.io.InputStream in = rc < 400 ? c.getInputStream() : c.getErrorStream();
+                if (in == null) return "";
+                try {
+                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && b.size() < 16384) b.write(buf, 0, n);
+                    return b.toString("UTF-8");
+                } finally {
+                    in.close();
+                }
+            } finally {
+                c.disconnect();
             }
-            java.io.InputStream in = rc < 400 ? c.getInputStream() : c.getErrorStream();
-            if (in == null) return "";
-            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0 && b.size() < 16384) b.write(buf, 0, n);
-            in.close();
-            return b.toString("UTF-8");
         }
         return "";
     }

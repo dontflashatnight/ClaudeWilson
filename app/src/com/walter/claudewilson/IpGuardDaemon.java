@@ -115,6 +115,7 @@ final class IpGuardDaemon {
     }
 
     static void runMain() {
+        Bridge.configureDaemonProbeNetworking();
         new IpGuardDaemon().run();
     }
 
@@ -362,6 +363,7 @@ final class IpGuardDaemon {
             return;
         }
         dirtySinceLastVerify = true;
+        Bridge.resetProbeNetworkState();
         boolean locked = isTargetLocked(cfg.targetId);
         if (!locked) {
             if (isTargetAlive(cfg.targetPkg)) {
@@ -473,6 +475,7 @@ final class IpGuardDaemon {
         if (inProxyApp) {
             inProxyApp = false;
             dirtySinceLastVerify = true;
+            Bridge.resetProbeNetworkState();
             refreshDynamicVpnPkg();
             boolean locked = isTargetLocked(cfg.targetId);
             if (!locked && cfg.ipCfg.anyEnabled()) {
@@ -663,6 +666,9 @@ final class IpGuardDaemon {
         }
 
         // Step 4: Target-domain split-routing concurrent egress race in-process (zero ART cold-start!).
+        // Evict any lingering pooled sockets and DNS entries first so route/VPN switches never
+        // report a stale pre-VPN interface egress.
+        Bridge.resetProbeNetworkState();
         String[] eg = Bridge.probeEgressFast(cfg.targetId);
         if ((eg[1] == null || eg[1].isEmpty()) && isCurrentGen(myGen) && !inProxyApp && routeUp) {
             // Transient DNS/socket settle right after route install: one tight event-aware retry.

@@ -50,6 +50,14 @@ public final class Bridge {
     }
 
     /** Internal fast egress probe entry for {@link IpGuardDaemon} (keeps ShellNetworkProbe owned by Bridge). */
+    static void configureDaemonProbeNetworking() {
+        ShellNetworkProbe.disablePersistentConnections();
+    }
+
+    static void resetProbeNetworkState() {
+        ShellNetworkProbe.resetNetworkState();
+    }
+
     static String[] probeEgressFast() {
         return probeEgressFast("");
     }
