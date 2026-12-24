@@ -1026,22 +1026,8 @@ final class BodyguardHooks {
     }
 
     private static String findTargetCaller(boolean skipTrustedDynamicLoaders) {
-        StackTraceElement[] stack = Thread.currentThread().getStackTrace();
-        if (stack == null) {
-            return "";
-        }
-        for (int i = 3; i < stack.length; i++) {
-            String cls = stack[i].getClassName();
-            if (BodyguardEventCodec.isFrameworkFrame(cls)) {
-                continue;
-            }
-            if (skipTrustedDynamicLoaders
-                    && BodyguardEventCodec.isTrustedDynamicLoaderCaller(cls)) {
-                return "";
-            }
-            return BodyguardEventCodec.abbreviateCaller(cls, stack[i].getMethodName());
-        }
-        return "";
+        return BodyguardEventCodec.findTargetCaller(
+                Thread.currentThread().getStackTrace(), 3, skipTrustedDynamicLoaders);
     }
 
     private static String extractExecTag(Object cmdObj) {

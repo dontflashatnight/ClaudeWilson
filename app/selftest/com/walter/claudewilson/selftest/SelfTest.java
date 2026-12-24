@@ -2902,8 +2902,48 @@ public final class SelfTest {
                         && BodyguardEventCodec.isFrameworkFrame("org.matrix.vector.legacy.LegacyDelegateImpl")
                         && BodyguardEventCodec.isFrameworkFrame("Vector_")
                         && BodyguardEventCodec.isFrameworkFrame("org.lsposed.lspd.hooker.Hooker")
+                        && BodyguardEventCodec.isFrameworkFrame("W.F.L.W.v.v.XposedBridge$LegacyApiSupport")
+                        && BodyguardEventCodec.isFrameworkFrame("x.y.z.LSPosedBridge$NativeHooker")
+                        && BodyguardEventCodec.isFrameworkFrame("x.y.z.LSPosedHookCallback")
+                        && BodyguardEventCodec.isFrameworkFrame("a.b.LSPHooker_1234")
                         && !BodyguardEventCodec.isFrameworkFrame("com.sift.api.DeviceInfo")
-                        && !BodyguardEventCodec.isFrameworkFrame("com.anthropic.claude.Main"));
+                        && !BodyguardEventCodec.isFrameworkFrame("com.anthropic.claude.Main")
+                        && !BodyguardEventCodec.isFrameworkFrame("com.example.FakeXposedBridgeHelper"));
+        StackTraceElement[] obfFrameworkOnlyStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1029),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks$11", "beforeHookedMethod", "BodyguardHooks.java", 502),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("W.F.L.W.v.v.a", "b", "SourceFile", 42),
+                new StackTraceElement("LSPHooker_7a9b", "start", "LSPHooker", 1),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+                new StackTraceElement("android.os.ServiceManager", "getService", "ServiceManager.java", 160),
+        };
+        check("findTargetCaller ignores obfuscated LSPosed dispatch + same-pkg helper frames on framework calls",
+                "".equals(BodyguardEventCodec.findTargetCaller(obfFrameworkOnlyStack, 3, false)));
+        StackTraceElement[] obfTargetCallStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1029),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks$11", "beforeHookedMethod", "BodyguardHooks.java", 502),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("W.F.L.W.v.v.a", "b", "SourceFile", 42),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+                new StackTraceElement("com.sift.api.DeviceInfo", "collect", "DeviceInfo.java", 88),
+        };
+        check("findTargetCaller still attributes real target/SDK caller beneath obfuscated LSPosed frames",
+                "c.s.a.DeviceInfo.collect".equals(
+                        BodyguardEventCodec.findTargetCaller(obfTargetCallStack, 3, false)));
+        StackTraceElement[] obfTrustedLoaderStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1029),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("com.google.android.gms.dynamite.DynamiteModule", "load", "DynamiteModule.java", 55),
+        };
+        check("findTargetCaller skips trusted dynamic loaders beneath obfuscated LSPosed frames",
+                "".equals(BodyguardEventCodec.findTargetCaller(obfTrustedLoaderStack, 3, true)));
         check("abbreviateCaller compacts package segments",
                 "c.s.a.DeviceInfo.read".equals(
                         BodyguardEventCodec.abbreviateCaller("com.sift.api.DeviceInfo", "read")));
