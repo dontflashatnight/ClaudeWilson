@@ -21,22 +21,35 @@ final class NetworkActions {
             }
         }
         String targetPkg = target == null ? "" : target.packageName();
-        String uidLookup = targetPkg.isEmpty()
-                ? "TUID=''; "
-                : "TUID=$(pm list packages -U " + targetPkg
-                        + " 2>/dev/null | sed -n 's/.*uid://p' | head -1); "
-                        + (u > 0 ? "[ -n \"$TUID\" ] && TUID=$(( " + (u * 100000) + " + TUID )); " : "");
+        StringBuilder pkgs = new StringBuilder();
+        if (!targetPkg.isEmpty()) {
+            pkgs.append(targetPkg);
+        }
+        if (target != null) {
+            for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+                if (pkgs.length() > 0) pkgs.append(' ');
+                pkgs.append(comp.packageName());
+            }
+        }
+        String uidLookup = pkgs.length() == 0
+                ? "TUID=''; ALL_UIDS=''; "
+                : "TUID=''; ALL_UIDS=''; "
+                        + "for TP in " + pkgs + "; do "
+                        + "U0=$(pm list packages -U \"$TP\" 2>/dev/null | sed -n 's/.*uid://p' | head -1); "
+                        + (u > 0 ? "[ -n \"$U0\" ] && U0=$(( " + (u * 100000) + " + U0 )); " : "")
+                        + "[ -n \"$U0\" ] && { [ -z \"$TUID\" ] && TUID=\"$U0\"; ALL_UIDS=\"$ALL_UIDS $U0\"; }; "
+                        + "done; ";
         String tproxyAudit = root
                 ? "DR=$(iptables -t nat -S 2>/dev/null | grep -cE -- '--dport 53( |$)'); "
                         + "TP1=$(iptables -t nat -S 2>/dev/null | grep -cE -- '-j (REDIRECT|TPROXY)( |$)'); "
                         + "TP2=$(iptables -t mangle -S 2>/dev/null | grep -cE -- '-j TPROXY( |$)'); "
                         + "TPTCP=$((TP1+TP2)); "
                         + "UBYP=0; "
-                        + "if [ -n \"$TUID\" ]; then "
-                        + "U1=$(iptables -t nat -S 2>/dev/null | grep -cE -- \"--uid-owner $TUID( |$).* -j RETURN\"); "
-                        + "U2=$(iptables -t mangle -S 2>/dev/null | grep -cE -- \"--uid-owner $TUID( |$).* -j RETURN\"); "
-                        + "UBYP=$((U1+U2)); "
-                        + "fi; "
+                        + "for AU in $ALL_UIDS; do "
+                        + "U1=$(iptables -t nat -S 2>/dev/null | grep -cE -- \"--uid-owner $AU( |$).* -j RETURN\"); "
+                        + "U2=$(iptables -t mangle -S 2>/dev/null | grep -cE -- \"--uid-owner $AU( |$).* -j RETURN\"); "
+                        + "UBYP=$((UBYP+U1+U2)); "
+                        + "done; "
                 : "DR=0; TPTCP=0; UBYP=0; ";
         String uMin = String.valueOf(u * 100000);
         String uMax = String.valueOf(u * 100000 + 99999);
@@ -80,10 +93,7 @@ final class NetworkActions {
                 + "fi; "
                 + uidLookup
                 + tproxyAudit
-                + "KTUN=''; "
-                + "for d in /sys/class/net/*; do n=\"${d##*/}\"; "
-                + "case \"$n\" in tun*|utun*|wg*|tailscale*|ppp*|warp*) "
-                + "ip link show dev \"$n\" 2>/dev/null | grep -q 'UP' && KTUN=\"$n\" && break ;; esac; done; "
+                + com.walter.claudewilson.model.IpGuardPolicy.shellDetectActiveTunSnippet("TUID", "KTUN")
                 + "echo LOCK app=$(settings get secure always_on_vpn_app)"
                 + " down=$(settings get secure always_on_vpn_lockdown)"
                 + " vpn=$D bypass=$B"

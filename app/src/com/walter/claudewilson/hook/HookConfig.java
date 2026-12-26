@@ -21,6 +21,7 @@ import java.util.Set;
 /** Persona payload read from the per-target file the control app writes through the root shell. */
 final class HookConfig {
     static final String DIR = "/data/local/tmp/claudewilson";
+    static final String ACTIVE_TARGET_PATH = DIR + "/active.target";
 
     final String targetId;
     final String path;
@@ -35,6 +36,7 @@ final class HookConfig {
     final String netOperatorName;
     final int simCarrierId;
     final String androidId;
+    final long installTimeMs;
     final String locale;
     final List<String> localeList;
     final String tz;
@@ -66,6 +68,7 @@ final class HookConfig {
     final boolean debugSelfCheck;
     final boolean debugTelemetry;
     final boolean debugLog;
+    final String debugBodyguardProbe;
     final String bodyguardMode;
     final String bodyguardVersion;
     final Set<String> bgAllowTelemetry;
@@ -102,6 +105,7 @@ final class HookConfig {
         netOperatorName = o.optString("netOperatorName", simOperatorName);
         simCarrierId = o.optInt("simCarrierId", -1);
         androidId = o.optString("androidId", "");
+        installTimeMs = Math.max(0L, o.optLong("installTimeMs", 0L));
         JSONObject localeObject = o.optJSONObject("locale");
         locale = localeObject != null
                 ? localeObject.optString("tag", "")
@@ -154,6 +158,7 @@ final class HookConfig {
         debugSelfCheck = o.optBoolean("debugSelfCheck", false);
         debugTelemetry = o.optBoolean("debugTelemetry", false);
         debugLog = o.optBoolean("debugLog", false);
+        debugBodyguardProbe = o.optString("debugBodyguardProbe", "");
         JSONObject bg = o.optJSONObject("bodyguard");
         bodyguardMode = bg != null ? bg.optString("mode", "OFF") : "OFF";
         bodyguardVersion = bg != null ? bg.optString("version", "") : "";
@@ -187,19 +192,38 @@ final class HookConfig {
         if (spec == null || !spec.hooksEnabled()) {
             return null;
         }
-        HookConfig current = read(spec, spec.configPath());
-        if (current != null) {
-            return current;
+        RootArtifactHooks.enterInternal();
+        try {
+            HookConfig current = read(spec, spec.configPath());
+            if (current != null) {
+                return current;
+            }
+            if (new File(spec.configPath()).exists()) {
+                return null;
+            }
+            String legacy = spec.legacyConfigPath();
+            return legacy.isEmpty() ? null : read(spec, legacy);
+        } finally {
+            RootArtifactHooks.exitInternal();
         }
-        if (new File(spec.configPath()).exists()) {
-            return null;
+    }
+
+    /** True when the target's canonical config file physically exists (bypasses RootArtifactHooks). */
+    static boolean configFileExists(TargetSpec spec) {
+        if (spec == null) {
+            return false;
         }
-        String legacy = spec.legacyConfigPath();
-        return legacy.isEmpty() ? null : read(spec, legacy);
+        RootArtifactHooks.enterInternal();
+        try {
+            return new File(spec.configPath()).exists();
+        } finally {
+            RootArtifactHooks.exitInternal();
+        }
     }
 
     /** Reads the standalone {@code /data/local/tmp/claudewilson/guard.mode} sentinel file. */
     static String readGuardMode() {
+        RootArtifactHooks.enterInternal();
         try (InputStream in = new FileInputStream(DIR + "/guard.mode")) {
             byte[] buf = new byte[32];
             int n = in.read(buf);
@@ -210,41 +234,84 @@ final class HookConfig {
                     new String(buf, 0, n, "UTF-8"));
         } catch (Throwable ignored) {
             return com.walter.claudewilson.model.BodyguardPolicy.MODE_OFF;
+        } finally {
+            RootArtifactHooks.exitInternal();
+        }
+    }
+
+    /** Reads the standalone {@code /data/local/tmp/claudewilson/active.target} sentinel file. */
+    static String readActiveTarget() {
+        RootArtifactHooks.enterInternal();
+        try (InputStream in = new FileInputStream(ACTIVE_TARGET_PATH)) {
+            byte[] buf = new byte[64];
+            int n = in.read(buf);
+            if (n <= 0) {
+                return "";
+            }
+            return com.walter.claudewilson.model.BodyguardPolicy.parseActiveTarget(
+                    new String(buf, 0, n, "UTF-8"));
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            RootArtifactHooks.exitInternal();
         }
     }
 
     /**
-     * Loads the most recently published active target config for a dynamically discovered
-     * companion browser (Chrome Custom Tabs / default browser used by OAuth &amp; Persona KYC).
+     * Loads the active target config for a dynamically discovered companion browser (Chrome
+     * Custom Tabs / default browser used by OAuth &amp; Persona KYC). Anchors strictly to
+     * {@code active.target} first so stale non-active configs cannot hijack companion sessions.
      */
     static HookConfig loadForCompanion(String browserPkg) {
         if (browserPkg == null || browserPkg.isEmpty()) {
             return null;
         }
-        HookConfig newest = null;
-        long newestMtime = -1L;
-        for (TargetSpec spec : com.walter.claudewilson.model.TargetRegistry.all()) {
-            if (!spec.hooksEnabled()) {
-                continue;
+        RootArtifactHooks.enterInternal();
+        try {
+            String activePrimary = readActiveTarget();
+            if (!activePrimary.isEmpty()) {
+                TargetSpec activeSpec = com.walter.claudewilson.model.TargetRegistry.findById(activePrimary);
+                if (activeSpec != null && activeSpec.hooksEnabled()) {
+                    File af = new File(activeSpec.configPath());
+                    if (af.isFile()) {
+                        HookConfig cfg = read(activeSpec, activeSpec.configPath());
+                        if (cfg != null && matchesCompanionBrowser(cfg, browserPkg)) {
+                            return cfg;
+                        }
+                    }
+                }
+                return null;
             }
-            File f = new File(spec.configPath());
-            if (!f.isFile()) {
-                continue;
+            HookConfig newest = null;
+            long newestMtime = -1L;
+            for (TargetSpec spec : com.walter.claudewilson.model.TargetRegistry.all()) {
+                if (!spec.hooksEnabled()) {
+                    continue;
+                }
+                File f = new File(spec.configPath());
+                if (!f.isFile()) {
+                    continue;
+                }
+                HookConfig cfg = read(spec, spec.configPath());
+                if (cfg == null) {
+                    continue;
+                }
+                if (matchesCompanionBrowser(cfg, browserPkg) && f.lastModified() >= newestMtime) {
+                    newest = cfg;
+                    newestMtime = f.lastModified();
+                }
             }
-            HookConfig cfg = read(spec, spec.configPath());
-            if (cfg == null) {
-                continue;
-            }
-            boolean match = cfg.companionBrowsers.contains(browserPkg)
-                    || (cfg.companionBrowsers.isEmpty()
-                            && com.walter.claudewilson.model.TargetRegistry
-                                    .isFallbackCompanionBrowser(browserPkg));
-            if (match && f.lastModified() >= newestMtime) {
-                newest = cfg;
-                newestMtime = f.lastModified();
-            }
+            return newest;
+        } finally {
+            RootArtifactHooks.exitInternal();
         }
-        return newest;
+    }
+
+    private static boolean matchesCompanionBrowser(HookConfig cfg, String browserPkg) {
+        return cfg.companionBrowsers.contains(browserPkg)
+                || (cfg.companionBrowsers.isEmpty()
+                        && com.walter.claudewilson.model.TargetRegistry
+                                .isFallbackCompanionBrowser(browserPkg));
     }
 
     private static HookConfig read(TargetSpec spec, String path) {

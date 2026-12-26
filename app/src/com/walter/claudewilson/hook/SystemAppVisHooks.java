@@ -103,7 +103,9 @@ final class SystemAppVisHooks {
                             return;
                         }
                         String targetPkg = extractPackageName(targetSetting);
-                        if (targetPkg == null || targetPkg.isEmpty() || callingPkg.equals(targetPkg)) {
+                        if (targetPkg == null || targetPkg.isEmpty()
+                                || callingPkg.equals(targetPkg)
+                                || TargetRegistry.isSameTargetGroup(callingPkg, targetPkg)) {
                             return;
                         }
                         Policy policy = policyFor(callingPkg);

@@ -106,23 +106,49 @@ public final class StagingDeltaState {
             out.put(path, stamp);
             return;
         }
+        if (path.contains("/com.anthropic.aibo/")) {
+            if (path.endsWith("_aibo.preferences_pb") || path.endsWith("_aibo.preferences_pb.spare")) {
+                out.put("aibo_prefs", stamp);
+            } else {
+                out.put("companion_duet", stamp);
+            }
+            return;
+        }
         if (path.endsWith("/device_id_prefs.xml")) {
             out.put("device_id", stamp);
-        } else if (path.endsWith("/device_id.json")) {
+        } else if (path.endsWith("/global_device_uuid.json") || path.endsWith("/device_id.json")) {
             out.put("device_uuid", stamp);
+        } else if (path.endsWith("/global_app_settings.json")) {
+            out.put("app_settings", stamp);
         } else if (path.contains("/analytics-android-")) {
             out.put("segment_prefs", stamp);
         } else if (path.endsWith("/files/INSTALLATION")) {
             out.put(isChatGpt ? "sentry_installation" : "sift_installation", stamp);
         } else if (path.endsWith("/sift_queue.preferences_pb")) {
             out.put("sift_fingerprint", stamp);
+        } else if (path.endsWith("/process_exit_census.preferences_pb")) {
+            out.put("process_exit_census", stamp);
+        } else if (path.contains("/rum-switch/")) {
+            out.put("rum_switch", stamp);
+        } else if (path.endsWith("_aibo.preferences_pb") || path.endsWith("_aibo.preferences_pb.spare")) {
+            out.put("aibo_prefs", stamp);
         } else if (path.endsWith("/cache/sentry")) {
             out.put("sentry_installation", stamp);
             out.put("sentry_envelopes", stamp);
         } else if (path.endsWith("/anonymous_id_key")) {
-            out.put("datadog", stamp);
+            out.put(isChatGpt ? "datadog_anonymous" : "datadog", stamp);
+        } else if (path.contains("/logs-v2/")) {
+            out.put("datadog_rum", stamp);
         } else if (path.contains("/PersistedInstallation.")) {
             out.put("firebase_fid", stamp);
+        } else if (path.endsWith("/com_revenuecat_purchases_preferences.xml")) {
+            out.put("revenuecat_prefs", stamp);
+        } else if (path.endsWith("/last_logged_out_auth_block_store_attempt_v1")) {
+            out.put("block_store_attempt", stamp);
+        } else if (path.endsWith("_models_response.json")
+                || path.endsWith("_accountstatus.json")
+                || path.contains("/ondiskvaluecache_user_")) {
+            out.put("chatgpt_resp_cache", stamp);
         } else if (path.endsWith("/global_bootstrap/cache.json")) {
             out.put("growthbook", stamp);
             out.put("bootstrap_cache", stamp);
@@ -216,7 +242,12 @@ public final class StagingDeltaState {
                 || changedSections.contains("sentry_envelopes")
                 || changedSections.contains("datadog_view")
                 || changedSections.contains("bootstrap_cache")
-                || changedSections.contains("chatgpt_resp_cache");
+                || changedSections.contains("chatgpt_resp_cache")
+                || changedSections.contains("revenuecat_prefs")
+                || changedSections.contains("block_store_attempt")
+                || changedSections.contains("process_exit_census")
+                || changedSections.contains("rum_switch")
+                || changedSections.contains("companion_duet");
     }
 
     private static int indexOfChar(String s, char target, int from, int end) {

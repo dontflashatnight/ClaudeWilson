@@ -70,6 +70,67 @@ final class BodyguardStore {
         return prefs(ctx).getBoolean(LOCKED_PREFIX + targetId, false);
     }
 
+    /** True when {@code target} or any companion target in its vendor group is locked. */
+    static boolean isLockedGroup(Context ctx, com.walter.claudewilson.model.TargetSpec target) {
+        if (target == null) return false;
+        if (isLocked(ctx, target.id())) return true;
+        for (com.walter.claudewilson.model.TargetSpec comp
+                : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            if (isLocked(ctx, comp.id())) return true;
+        }
+        return false;
+    }
+
+    /** Returns the primary lock reason, falling back to the first locked companion's reason. */
+    static String lockReasonGroup(Context ctx, com.walter.claudewilson.model.TargetSpec target) {
+        if (target == null) return "";
+        if (isLocked(ctx, target.id())) {
+            String r = lockReason(ctx, target.id());
+            if (!r.isEmpty()) return r;
+        }
+        for (com.walter.claudewilson.model.TargetSpec comp
+                : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            if (isLocked(ctx, comp.id())) {
+                String r = lockReason(ctx, comp.id());
+                if (!r.isEmpty()) return r;
+            }
+        }
+        return lockReason(ctx, target.id());
+    }
+
+    /** Updates lock state on {@code target} and all its companions together. */
+    static void setLockedGroup(Context ctx, com.walter.claudewilson.model.TargetSpec target,
+                               boolean locked) {
+        if (target == null) return;
+        setLocked(ctx, target.id(), locked);
+        for (com.walter.claudewilson.model.TargetSpec comp
+                : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            setLocked(ctx, comp.id(), locked);
+        }
+    }
+
+    /** Adds a user-whitelisted signal to {@code target} and all its companions. */
+    static void addWhitelistGroup(Context ctx, com.walter.claudewilson.model.TargetSpec target,
+                                  String gate, String signalKey) {
+        if (target == null) return;
+        addWhitelist(ctx, target.id(), gate, signalKey);
+        for (com.walter.claudewilson.model.TargetSpec comp
+                : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            addWhitelist(ctx, comp.id(), gate, signalKey);
+        }
+    }
+
+    /** Removes a user-whitelisted signal from {@code target} and all its companions. */
+    static void removeWhitelistGroup(Context ctx, com.walter.claudewilson.model.TargetSpec target,
+                                     String signalKey) {
+        if (target == null) return;
+        removeWhitelist(ctx, target.id(), signalKey);
+        for (com.walter.claudewilson.model.TargetSpec comp
+                : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            removeWhitelist(ctx, comp.id(), signalKey);
+        }
+    }
+
     static void setLocked(Context ctx, String targetId, boolean locked) {
         if (targetId == null || targetId.isEmpty()) {
             return;

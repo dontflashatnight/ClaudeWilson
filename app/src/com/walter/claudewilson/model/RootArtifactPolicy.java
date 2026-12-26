@@ -180,6 +180,72 @@ public final class RootArtifactPolicy {
         return parts != null && parts.length == 1 && "mount".equals(base(parts[0]));
     }
 
+    /**
+     * Matches anti-fraud ICMP TTL / hop-count probes such as {@code ping -n -c1 -W1 -t<ttl> host}.
+     */
+    public static boolean isPingProbeCommand(Object command) {
+        String[] parts = toTokens(command);
+        if (parts == null || parts.length < 2) {
+            return false;
+        }
+        String exe = base(parts[0]);
+        if (!"ping".equals(exe) && !"ping6".equals(exe)) {
+            return false;
+        }
+        for (int i = 1; i < parts.length; i++) {
+            String tok = parts[i] == null ? "" : parts[i].trim();
+            if (tok.startsWith("-t") || tok.startsWith("-c") || tok.startsWith("-W")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Matches {@code service list} Binder-service enumeration probes (e.g. Claude login anti-fraud). */
+    public static boolean isServiceListCommand(Object command) {
+        String[] parts = toTokens(command);
+        return parts != null && parts.length >= 2
+                && "service".equals(base(parts[0]))
+                && "list".equals(parts[1]);
+    }
+
+    /** Matches benign self-dexopt {@code /system/bin/cmd package compile ...} invocations. */
+    public static boolean isDexOptCompileCommand(Object command) {
+        String[] parts = toTokens(command);
+        return parts != null && parts.length >= 3
+                && "cmd".equals(base(parts[0]))
+                && "package".equals(parts[1])
+                && "compile".equals(parts[2]);
+    }
+
+    /** Matches bare {@code hostname} queries (e.g. third-party telemetry SDK init). */
+    public static boolean isHostnameCommand(Object command) {
+        String[] parts = toTokens(command);
+        return parts != null && parts.length == 1 && "hostname".equals(base(parts[0]));
+    }
+
+    /**
+     * Strips custom/root kernel release markers ({@code -ksu}, {@code -kernelsu}, {@code -lineage},
+     * {@code -magisk}, {@code -apatch}, {@code -sukisu}, {@code -dirty}) from {@code uname.release}.
+     */
+    public static String sanitizeKernelRelease(String release) {
+        if (release == null || release.isEmpty()) {
+            return release;
+        }
+        String low = release.toLowerCase(java.util.Locale.ROOT);
+        int cut = release.length();
+        String[] markers = {
+                "-ksu", "-kernelsu", "-sukisu", "-lineage", "-magisk", "-apatch", "-dirty",
+        };
+        for (String marker : markers) {
+            int idx = low.indexOf(marker);
+            if (idx > 0 && idx < cut) {
+                cut = idx;
+            }
+        }
+        return cut < release.length() ? release.substring(0, cut) : release;
+    }
+
     private static String[] toTokens(Object command) {
         if (command instanceof String) {
             String s = ((String) command).trim();

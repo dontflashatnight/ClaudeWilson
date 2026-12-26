@@ -35,7 +35,136 @@ public final class TelemetryRingCodec {
     public static final int DEFAULT_RING_CAPACITY = 4096;
     public static final int MAX_DRAIN_BYTES = 56 * 1024;
     public static final int MAX_SPOOL_BYTES = 512 * 1024;
+    public static final int SPOOL_ROTATE_KEEP_BYTES = 128 * 1024;
     public static final String UNSEEN_KEY_PREFIX = "unseen:";
+
+    /** Result of consuming one incremental slice from a bounded ring-spool file. */
+    public static final class SpoolSlice {
+        public final long nextOffset;
+        public final boolean cursorReset;
+        public final boolean shouldCompact;
+        public final List<Record> records;
+
+        public SpoolSlice(long nextOffset, boolean cursorReset, boolean shouldCompact,
+                          List<Record> records) {
+            this.nextOffset = Math.max(0L, nextOffset);
+            this.cursorReset = cursorReset;
+            this.shouldCompact = shouldCompact;
+            this.records = records == null
+                    ? Collections.<Record>emptyList()
+                    : Collections.unmodifiableList(records);
+        }
+    }
+
+    /**
+     * Pure ring-buffer compaction for spool files: preserves newest complete newline-delimited
+     * lines within {@code maxBytes} whenever {@code current + append} would exceed the cap.
+     * Guarantees zero half-lines, strict upper bound {@code <= maxBytes}, and zero exceptions on
+     * oversized or corrupted inputs.
+     */
+    public static byte[] compactSpoolTail(byte[] current, byte[] append,
+                                          int maxBytes, int keepTailBytes) {
+        int cap = Math.max(256, maxBytes);
+        byte[] cur = current == null ? new byte[0] : current;
+        byte[] app = append == null ? new byte[0] : append;
+        if (cur.length + app.length <= cap) {
+            byte[] merged = new byte[cur.length + app.length];
+            if (cur.length > 0) System.arraycopy(cur, 0, merged, 0, cur.length);
+            if (app.length > 0) System.arraycopy(app, 0, merged, cur.length, app.length);
+            return merged;
+        }
+        // If append alone exceeds cap, keep only the newest complete lines inside append.
+        if (app.length >= cap) {
+            return sliceNewestCompleteLines(app, cap);
+        }
+        int budgetForCur = Math.min(Math.max(0, keepTailBytes), cap - app.length);
+        byte[] tail = budgetForCur > 0 ? sliceNewestCompleteLines(cur, budgetForCur) : new byte[0];
+        byte[] out = new byte[tail.length + app.length];
+        if (tail.length > 0) System.arraycopy(tail, 0, out, 0, tail.length);
+        if (app.length > 0) System.arraycopy(app, 0, out, tail.length, app.length);
+        return out;
+    }
+
+    private static byte[] sliceNewestCompleteLines(byte[] buf, int maxLen) {
+        if (buf == null || buf.length == 0 || maxLen <= 0) {
+            return new byte[0];
+        }
+        if (buf.length <= maxLen) {
+            return buf;
+        }
+        int start = buf.length - maxLen;
+        // Snap forward past the first newline so we never emit a truncated leading line.
+        int nl = -1;
+        for (int i = start; i < buf.length; i++) {
+            if (buf[i] == (byte) '\n') {
+                nl = i;
+                break;
+            }
+        }
+        if (nl < 0 || nl + 1 >= buf.length) {
+            // Single oversized line without newline: drop it cleanly instead of emitting garbage.
+            return new byte[0];
+        }
+        int len = buf.length - (nl + 1);
+        byte[] out = new byte[len];
+        System.arraycopy(buf, nl + 1, out, 0, len);
+        return out;
+    }
+
+    /**
+     * Parses an incremental {@code tail -c +(offset+1) | head -c N} slice from the spool file,
+     * computing the exact next byte cursor without splitting concurrent writes or deadlocking on
+     * oversized malformed lines.
+     */
+    public static SpoolSlice consumeSpoolSlice(String body, long requestedOffset, long fileSize) {
+        if (fileSize < 0L) {
+            return new SpoolSlice(Math.max(0L, requestedOffset), false, false,
+                    Collections.<Record>emptyList());
+        }
+        long req = Math.max(0L, requestedOffset);
+        if (fileSize < req) {
+            // Spool was rotated or truncated in place; reset cursor cleanly to byte 0.
+            return new SpoolSlice(0L, true, false, Collections.<Record>emptyList());
+        }
+        if (fileSize == req || body == null || body.isEmpty()) {
+            boolean compact = fileSize >= (MAX_SPOOL_BYTES * 3L) / 4L && req >= fileSize;
+            return new SpoolSlice(req, false, compact, Collections.<Record>emptyList());
+        }
+        int bodyBytes = body.getBytes(StandardCharsets.UTF_8).length;
+        // Tolerate 1 trailing '\n' byte stripped by shell stdout normalization at EOF.
+        boolean reachedEof = (req + bodyBytes + 1L) >= fileSize;
+        int lastNl = body.lastIndexOf('\n');
+        String complete;
+        long nextOffset;
+        if (lastNl >= 0) {
+            if (reachedEof && lastNl + 1 < body.length()) {
+                // Multi-line chunk at EOF whose final trailing '\n' was stripped: keep all lines.
+                complete = body;
+                nextOffset = fileSize;
+            } else {
+                complete = body.substring(0, lastNl + 1);
+                int consumedBytes = complete.getBytes(StandardCharsets.UTF_8).length;
+                nextOffset = Math.min(fileSize, req + consumedBytes);
+                if (nextOffset + 1L == fileSize && reachedEof) {
+                    nextOffset = fileSize;
+                }
+            }
+        } else if (reachedEof) {
+            // Single complete line at EOF (with or without stripped trailing '\n').
+            complete = body;
+            nextOffset = fileSize;
+        } else {
+            // Oversized line exceeding MAX_DRAIN_BYTES without '\n': skip cleanly to prevent deadlock.
+            complete = "";
+            nextOffset = Math.min(fileSize, req + bodyBytes);
+        }
+        List<Record> recs = complete.isEmpty()
+                ? Collections.<Record>emptyList()
+                : decodeBatch(complete);
+        boolean shouldCompact = nextOffset >= fileSize
+                && fileSize >= (MAX_SPOOL_BYTES * 3L) / 4L;
+        return new SpoolSlice(nextOffset, false, shouldCompact, recs);
+    }
 
     /** Canonical zero-target-residue spool file path for {@code targetId}. */
     public static String spoolPath(String targetId) {
@@ -363,13 +492,18 @@ public final class TelemetryRingCodec {
 
         public synchronized DrainBatch drainSince(long afterSeq, int maxBytes) {
             int limit = maxBytes > 0 ? maxBytes : MAX_DRAIN_BYTES;
+            long latest = nextSeq - 1L;
             if (count == 0) {
-                return new DrainBatch(Math.max(afterSeq, nextSeq - 1L), 0, droppedTotal, "");
+                return new DrainBatch(latest, 0, droppedTotal, "");
+            }
+            // Stale cursor ahead of current ring epoch (e.g. after clear/reboot): clamp to latest.
+            if (afterSeq > latest) {
+                return new DrainBatch(latest, 0, droppedTotal, "");
             }
             long oldestSeq = nextSeq - count;
             long startSeq = Math.max(afterSeq + 1L, oldestSeq);
             if (startSeq >= nextSeq) {
-                return new DrainBatch(nextSeq - 1L, 0, droppedTotal, "");
+                return new DrainBatch(latest, 0, droppedTotal, "");
             }
             StringBuilder sb = new StringBuilder(Math.min(limit, 4096));
             long lastIncluded = afterSeq;

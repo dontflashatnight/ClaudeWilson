@@ -275,18 +275,8 @@ final class IpGuardSheet {
         sheet.addView(done);
 
         dialog.setContentView(sheet);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFF0F1A1D);
-            float r = dp(ctx, 22);
-            bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-            bg.setStroke(dp(ctx, 1), STROKE2);
-            w.setBackgroundDrawable(bg);
-            w.setDimAmount(0.72f);
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        UiSection.styleBottomSheetWindow(ctx, dialog.getWindow(), sheet,
+                0xFF0F1A1D, STROKE2, 22, 0.84f);
         dialog.show();
     }
 
@@ -389,18 +379,8 @@ final class IpGuardSheet {
         });
 
         dialog.setContentView(sheet);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFF0F1A1D);
-            float r = dp(ctx, 22);
-            bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-            bg.setStroke(dp(ctx, 1), STROKE2);
-            w.setBackgroundDrawable(bg);
-            w.setDimAmount(0.72f);
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        UiSection.styleBottomSheetWindow(ctx, dialog.getWindow(), sheet,
+                0xFF0F1A1D, STROKE2, 22, 0.84f);
         dialog.show();
     }
 

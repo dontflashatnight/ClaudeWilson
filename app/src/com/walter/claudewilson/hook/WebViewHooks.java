@@ -112,8 +112,14 @@ final class WebViewHooks {
             }
         }
 
+        boolean needsGpu = HookContext.isModelSpoofed(config)
+                && com.walter.claudewilson.model.PersonaSynth.vulkanGpuForModel(
+                        config.build.get("BRAND"),
+                        config.build.get("MODEL"),
+                        config.build.get("SOC_MODEL")) != null;
         boolean needsEnv = (config.locale != null && !config.locale.isEmpty())
-                || (config.tz != null && !config.tz.isEmpty());
+                || (config.tz != null && !config.tz.isEmpty())
+                || needsGpu;
         if (needsRtc || needsEnv) {
             final String js = buildCombinedShim(needsRtc, spoofedV6, config);
             try {
@@ -191,14 +197,21 @@ final class WebViewHooks {
         return sb.toString();
     }
 
-    /** Aligns JS navigator.language(s), Intl timezone, and Date.getTimezoneOffset with persona. */
+    /** Aligns JS navigator.language(s), Intl timezone, Date.getTimezoneOffset, and WebGL GPU with persona. */
     private static String buildEnvShim(HookConfig config) {
         String loc = config.locale == null ? "" : config.locale.trim();
         String tz = config.tz == null ? "" : config.tz.trim();
-        if (loc.isEmpty() && tz.isEmpty()) {
+        com.walter.claudewilson.model.PersonaSynth.VulkanGpu gpu =
+                HookContext.isModelSpoofed(config)
+                        ? com.walter.claudewilson.model.PersonaSynth.vulkanGpuForModel(
+                                config.build.get("BRAND"),
+                                config.build.get("MODEL"),
+                                config.build.get("SOC_MODEL"))
+                        : null;
+        if (loc.isEmpty() && tz.isEmpty() && gpu == null) {
             return "";
         }
-        StringBuilder js = new StringBuilder(768);
+        StringBuilder js = new StringBuilder(1024);
         js.append("(function(){if(window.__cw_env)return;window.__cw_env=1;");
         if (!loc.isEmpty() && loc.matches("[A-Za-z0-9_-]{2,24}")) {
             String langTag = loc.replace('_', '-');
@@ -232,6 +245,34 @@ final class WebViewHooks {
                     .append("var r=oRO.call(this);r.timeZone='").append(tz).append("';return r;};")
                     .append("Date.prototype.getTimezoneOffset=function(){return ")
                     .append(offsetMin).append(";};}catch(e){}");
+        }
+        if (gpu != null && !gpu.glRenderer.isEmpty()) {
+            String gv = gpu.glVendor.replace("\\", "\\\\").replace("'", "\\'");
+            String gr = gpu.glRenderer.replace("\\", "\\\\").replace("'", "\\'");
+            js.append("try{var _gp=function(P){if(!P||!P.prototype||!P.prototype.getParameter)return;")
+                    .append("var o=P.prototype.getParameter;P.prototype.getParameter=function(p){")
+                    .append("if(p===37445||p===7936)return '").append(gv).append("';")
+                    .append("if(p===37446||p===7937)return '").append(gr).append("';")
+                    .append("return o.call(this,p);};};")
+                    .append("if(typeof WebGLRenderingContext!=='undefined')_gp(WebGLRenderingContext);")
+                    .append("if(typeof WebGL2RenderingContext!=='undefined')_gp(WebGL2RenderingContext);")
+                    .append("}catch(e){}");
+        }
+        if (HookContext.isModelSpoofed(config) && config.build != null) {
+            String sm = config.build.get("MODEL");
+            String sr = config.build.get("VERSION.RELEASE");
+            if (sm != null && !sm.isEmpty()) {
+                String mEsc = sm.replace("\\", "\\\\").replace("'", "\\'");
+                String rEsc = (sr == null ? "" : sr).replace("\\", "\\\\").replace("'", "\\'");
+                js.append("try{var uad=navigator.userAgentData;if(uad&&uad.getHighEntropyValues){")
+                        .append("var oHE=uad.getHighEntropyValues.bind(uad);")
+                        .append("uad.getHighEntropyValues=function(h){return oHE(h).then(function(r){")
+                        .append("var c=Object.assign({},r);if('model' in c)c.model='").append(mEsc).append("';");
+                if (!rEsc.isEmpty()) {
+                    js.append("if('platformVersion' in c)c.platformVersion='").append(rEsc).append(".0.0';");
+                }
+                js.append("return c;});};}}catch(e){}");
+            }
         }
         js.append("})();");
         return js.toString();

@@ -53,6 +53,7 @@ final class BuildHooks {
             }
             installFingerprintedPartitionsHook(build, loader, config);
             installSpoofedFirmwareHooks(build, config);
+            installGlesGpuHooks(loader, config);
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook build hooks: " + t);
         }
@@ -69,10 +70,30 @@ final class BuildHooks {
             return;
         }
         String brand = config.build.get("BRAND");
+        String manufacturer = config.build.get("MANUFACTURER");
         String device = config.build.get("DEVICE");
+        String product = config.build.get("PRODUCT");
         String model = config.build.get("MODEL");
         String id = config.build.get("ID");
         String inc = config.build.get("VERSION.INCREMENTAL");
+        // Android 12-16 AndroidKeyStoreKeyPairGeneratorSpi reads Build.*_FOR_ATTESTATION (not
+        // Build.BRAND/MODEL) when setDevicePropertiesAttestationIncluded(true) is called; keeping
+        // them synced prevents -66 CANNOT_ATTEST_IDS mismatch against TEESimulator/TrickyStore.
+        if (brand != null && !brand.isEmpty()) {
+            setOptionalStaticString(build, "BRAND_FOR_ATTESTATION", brand);
+        }
+        if (manufacturer != null && !manufacturer.isEmpty()) {
+            setOptionalStaticString(build, "MANUFACTURER_FOR_ATTESTATION", manufacturer);
+        }
+        if (device != null && !device.isEmpty()) {
+            setOptionalStaticString(build, "DEVICE_FOR_ATTESTATION", device);
+        }
+        if (product != null && !product.isEmpty()) {
+            setOptionalStaticString(build, "PRODUCT_FOR_ATTESTATION", product);
+        }
+        if (model != null && !model.isEmpty()) {
+            setOptionalStaticString(build, "MODEL_FOR_ATTESTATION", model);
+        }
         String bootloader = config.build.get("BOOTLOADER");
         if (bootloader == null || bootloader.isEmpty()) {
             bootloader = PersonaSynth.syntheticBootloader(brand, device, model, id, inc);
@@ -88,6 +109,14 @@ final class BuildHooks {
         }
         if (odmSku != null && !odmSku.isEmpty()) {
             setOptionalStaticString(build, "ODM_SKU", odmSku);
+        }
+
+        long buildUtc = PersonaSynth.syntheticBuildDateUtc(config.build.get("VERSION.SECURITY_PATCH"));
+        if (buildUtc > 0L) {
+            try {
+                XposedHelpers.setStaticLongField(build, "TIME", buildUtc * 1000L);
+            } catch (Throwable ignored) {
+            }
         }
 
         String radioVal = config.build.get("RADIO");
@@ -230,6 +259,52 @@ final class BuildHooks {
                 XposedHelpers.setStaticObjectField(clazz, fieldName, value);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Aligns Java OpenGL ES {@code GLES10.glGetString} and {@code GLES20.glGetString} (inherited by
+     * {@code GLES30/31/32}) for {@code GL_VENDOR (0x1F00)} and {@code GL_RENDERER (0x1F01)} with
+     * the spoofed SoC's Single-Source-of-Truth GPU tuple. Skips HWUI {@code RenderThread}.
+     */
+    private static void installGlesGpuHooks(ClassLoader loader, HookConfig config) {
+        if (!HookContext.isModelSpoofed(config)) {
+            return;
+        }
+        final PersonaSynth.VulkanGpu gpu = PersonaSynth.vulkanGpuForModel(
+                config.build.get("BRAND"),
+                config.build.get("MODEL"),
+                config.build.get("SOC_MODEL"));
+        if (gpu == null || gpu.glRenderer.isEmpty()) {
+            return;
+        }
+        final int GL_VENDOR = 0x1F00;
+        final int GL_RENDERER = 0x1F01;
+        XC_MethodHook glHook = new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                if (param.args == null || param.args.length < 1 || !(param.args[0] instanceof Integer)) {
+                    return;
+                }
+                if ("RenderThread".equals(Thread.currentThread().getName())) {
+                    return;
+                }
+                int name = ((Integer) param.args[0]).intValue();
+                if (name == GL_VENDOR && !gpu.glVendor.isEmpty()) {
+                    param.setResult(gpu.glVendor);
+                } else if (name == GL_RENDERER) {
+                    param.setResult(gpu.glRenderer);
+                }
+            }
+        };
+        String[] glClasses = {"android.opengl.GLES10", "android.opengl.GLES20"};
+        for (String clsName : glClasses) {
+            try {
+                Class<?> glCls = XposedHelpers.findClassIfExists(clsName, loader);
+                if (glCls != null) {
+                    XposedBridge.hookAllMethods(glCls, "glGetString", glHook);
+                }
+            } catch (Throwable ignored) {
+            }
         }
     }
 

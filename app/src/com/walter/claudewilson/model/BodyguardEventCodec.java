@@ -142,6 +142,10 @@ public final class BodyguardEventCodec {
                 || className.startsWith("android.")
                 || className.startsWith("com.android.")
                 || className.startsWith("androidx.")
+                || className.startsWith("com.samsung.android.")
+                || className.startsWith("com.sec.android.")
+                || className.startsWith("miui.")
+                || className.startsWith("com.miui.")
                 || className.startsWith("kotlin.")
                 || className.startsWith("kotlinx.")
                 || className.startsWith("de.robv.android.xposed.")
@@ -153,7 +157,136 @@ public final class BodyguardEventCodec {
                 || className.startsWith("LSPHooker")
                 || className.startsWith("EdHooker_")
                 || className.startsWith("me.weishu.epic.")
-                || className.startsWith("com.walter.claudewilson.");
+                || className.startsWith("com.walter.claudewilson.")
+                || isRelocatedXposedFrame(className);
+    }
+
+    /**
+     * Recognizes Xposed / LSPosed dispatch classes whose package has been randomized or relocated
+     * by obfuscated LSPosed forks (e.g. {@code W.F.L.W.v.v.XposedBridge$LegacyApiSupport} or
+     * packaged {@code LSPHooker_*} stubs).
+     */
+    private static boolean isRelocatedXposedFrame(String className) {
+        int lastDot = className.lastIndexOf('.');
+        String simple = lastDot >= 0 ? className.substring(lastDot + 1) : className;
+        if (simple.startsWith("LSPHooker")
+                || simple.startsWith("EdHooker_")
+                || simple.startsWith("Vector_")) {
+            return true;
+        }
+        return isXposedBridgeTopLevelName(topLevelSimpleName(simple));
+    }
+
+    /**
+     * Returns the package prefix (including trailing {@code '.'}) when {@code className} is a
+     * known Xposed/LSPosed bridge class under a non-standard/obfuscated package, or {@code null}.
+     */
+    public static String relocatedXposedPackage(String className) {
+        if (className == null || className.isEmpty()) {
+            return null;
+        }
+        int lastDot = className.lastIndexOf('.');
+        if (lastDot <= 0) {
+            return null;
+        }
+        String simple = className.substring(lastDot + 1);
+        if (!isXposedBridgeTopLevelName(topLevelSimpleName(simple))) {
+            return null;
+        }
+        return className.substring(0, lastDot + 1);
+    }
+
+    private static String topLevelSimpleName(String simple) {
+        int dollar = simple.indexOf('$');
+        return dollar >= 0 ? simple.substring(0, dollar) : simple;
+    }
+
+    private static boolean isXposedBridgeTopLevelName(String topLevel) {
+        return "XposedBridge".equals(topLevel)
+                || "XposedHelpers".equals(topLevel)
+                || "XC_MethodHook".equals(topLevel)
+                || "XC_MethodReplacement".equals(topLevel)
+                || "LSPosedBridge".equals(topLevel)
+                || "LSPosedContext".equals(topLevel)
+                || "LSPosedHookCallback".equals(topLevel);
+    }
+
+    /**
+     * Walks {@code stack} starting at {@code startIndex} and returns the first non-framework
+     * caller frame abbreviated via {@link #abbreviateCaller}, or {@code ""} when the call
+     * originated purely from platform/Xposed internals (or a trusted dynamic loader when
+     * {@code skipTrustedDynamicLoaders} is true).
+     */
+    public static String findTargetCaller(StackTraceElement[] stack, int startIndex,
+                                          boolean skipTrustedDynamicLoaders) {
+        if (stack == null || stack.length == 0) {
+            return "";
+        }
+        int start = Math.max(0, startIndex);
+        int scanEnd = Math.min(stack.length, start + 16);
+        String relocatedPkg1 = null;
+        java.util.List<String> extraRelocatedPkgs = null;
+        for (int i = start; i < scanEnd; i++) {
+            StackTraceElement frame = stack[i];
+            if (frame == null) {
+                continue;
+            }
+            String pkg = relocatedXposedPackage(frame.getClassName());
+            if (pkg == null) {
+                continue;
+            }
+            if (relocatedPkg1 == null) {
+                relocatedPkg1 = pkg;
+            } else if (!relocatedPkg1.equals(pkg)) {
+                if (extraRelocatedPkgs == null) {
+                    extraRelocatedPkgs = new java.util.ArrayList<String>(2);
+                }
+                if (!extraRelocatedPkgs.contains(pkg)) {
+                    extraRelocatedPkgs.add(pkg);
+                }
+            }
+        }
+        for (int i = start; i < stack.length; i++) {
+            StackTraceElement frame = stack[i];
+            if (frame == null) {
+                continue;
+            }
+            String cls = frame.getClassName();
+            if (isFrameworkFrame(cls)
+                    || matchesRelocatedPkg(cls, relocatedPkg1, extraRelocatedPkgs)) {
+                continue;
+            }
+            if (skipTrustedDynamicLoaders && isTrustedDynamicLoaderCaller(cls)) {
+                return "";
+            }
+            return abbreviateCaller(cls, frame.getMethodName());
+        }
+        return "";
+    }
+
+    private static boolean matchesRelocatedPkg(String cls, String first,
+                                               java.util.List<String> extra) {
+        if (cls == null) {
+            return false;
+        }
+        if (isDirectPackageMember(cls, first)) {
+            return true;
+        }
+        if (extra != null) {
+            for (int i = 0; i < extra.size(); i++) {
+                if (isDirectPackageMember(cls, extra.get(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Matches only direct members of {@code pkgPrefix} (never subpackages such as R8 {@code a.b.*}). */
+    private static boolean isDirectPackageMember(String cls, String pkgPrefix) {
+        return pkgPrefix != null
+                && cls.startsWith(pkgPrefix)
+                && cls.indexOf('.', pkgPrefix.length()) < 0;
     }
 
     /** Compact caller label (e.g. {@code c.s.a.DeviceInfo.read}) for the 128B summary frame. */

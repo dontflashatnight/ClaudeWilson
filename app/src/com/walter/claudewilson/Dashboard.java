@@ -38,6 +38,8 @@ final class Dashboard extends UiSection {
     NetworkPanel network;
     DataCleanPanel dataClean;
     PersonaPanel personaPanel;
+    private static final java.util.Map<String, Integer> SNAPSHOT_COUNT_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<String, Integer>();
     private LinearLayout personaFields;
     private LinearLayout preflightHolder;
     private Report pipelineReport;
@@ -207,6 +209,16 @@ final class Dashboard extends UiSection {
             @Override public boolean isReverting() {
                 return reverting;
             }
+
+            @Override public void openKeyboxImport() {
+                launchKeyboxImport();
+            }
+
+            @Override public void onKeystoreSynced() {
+                ClaudeRiskCollector.invalidateCache();
+                ChatGptRiskCollector.invalidateCache();
+                ScreenUpdates.post(screen -> screen.startScan(false));
+            }
         });
         personaPanel.setAccountSupplier(() -> cachedAccounts, () -> cachedAccountsReadable);
         activity.setContentView(frame);
@@ -359,6 +371,7 @@ final class Dashboard extends UiSection {
         // app's visibility view) is not left stale until the user pulls to refresh.
         startScan(true);
         if (dataClean != null) dataClean.refreshAsync();
+        refreshSnapshotCountAsync(Targets.current());
     }
 
     /**
@@ -374,6 +387,7 @@ final class Dashboard extends UiSection {
         ensurePlay();                // UI thread; callback updates the region card only
         startScan(false);
         if (dataClean != null) dataClean.refreshAsync();
+        refreshSnapshotCountAsync(Targets.current());
     }
 
     /**
@@ -471,12 +485,13 @@ final class Dashboard extends UiSection {
                     root,
                     evidence,
                     targetFacts.permissions,
-                    targetFacts.location);
+                    targetFacts.location,
+                    targetFacts.selinux);
             if (target.id().equals(Targets.current().id())) {
                 if ("chatgpt".equals(target.id())) {
                     riskOut[0] = new ChatGptRiskCollector()
                             .collect(this, target, snapshot, playCountry, fast);
-                } else if ("claude".equals(target.id())) {
+                } else if ("claude".equals(target.id()) || "duet".equals(target.id())) {
                     riskOut[0] = new ClaudeRiskCollector()
                             .collect(this, target, snapshot, playCountry, fast);
                 } else {
@@ -623,7 +638,9 @@ final class Dashboard extends UiSection {
 
             @Override public void alignEgress() {
                 String cc = NetworkPanel.lastEgressCc();
-                if (cc != null && cc.length() == 2) {
+                if (regionIdx >= 0 && personaPanel != null && personaPanel.mismatches() > 0) {
+                    maybeApply();
+                } else if (cc != null && cc.length() == 2) {
                     selectRegionByIso(cc);
                 } else {
                     openRegionPickerSheet();
@@ -638,6 +655,172 @@ final class Dashboard extends UiSection {
                 if (personaPanel != null) personaPanel.openDeviceSheet();
             }
         }).render(verdict, target.displayName(), regionLabel, applyBusy);
+    }
+
+    private void openPlaybookSheet() {
+        final TargetSpec target = Targets.current();
+        if (target == null) return;
+        PlaybookSheet.show(this, readPlaybookMode(target.id()),
+                new PlaybookSheet.Actions() {
+                    @Override public void onModeSelected(com.walter.claudewilson.model.PlaybookPolicy.Mode mode) {
+                        savePlaybookMode(target.id(), mode);
+                    }
+
+                    @Override public void probeNetwork() {
+                        if (network != null) network.autoProbe();
+                    }
+
+                    @Override public void backupTarget() {
+                        openVersionGuardForCurrent();
+                    }
+
+                    @Override public void openDataClean() {
+                        if (scroller != null && dataClean != null && dataClean.cardView() != null) {
+                            scroller.smoothScrollTo(0, dataClean.cardView().getTop());
+                        }
+                        if (dataClean != null) dataClean.refreshAsync();
+                    }
+
+                    @Override public void spoofDevice() {
+                        if (personaPanel != null) personaPanel.openDeviceSheet();
+                    }
+
+                    @Override public void alignEgress() {
+                        String cc = NetworkPanel.lastEgressCc();
+                        if (regionIdx >= 0 && personaPanel != null && personaPanel.mismatches() > 0) {
+                            maybeApply();
+                        } else if (cc != null && cc.length() == 2) {
+                            selectRegionByIso(cc);
+                        } else {
+                            openRegionPickerSheet();
+                        }
+                    }
+
+                    @Override public void armBodyguard() {
+                        armBodyguardBlockKillNow();
+                    }
+                });
+    }
+
+    private com.walter.claudewilson.model.PlaybookPolicy.Mode readPlaybookMode(String targetId) {
+        String raw = getSharedPreferences("playbook", MODE_PRIVATE)
+                .getString("mode." + targetId, "");
+        return com.walter.claudewilson.model.PlaybookPolicy.Mode.parse(raw);
+    }
+
+    private void savePlaybookMode(String targetId,
+                                  com.walter.claudewilson.model.PlaybookPolicy.Mode mode) {
+        if (mode == null) return;
+        getSharedPreferences("playbook", MODE_PRIVATE).edit()
+                .putString("mode." + targetId, mode.wireId)
+                .apply();
+    }
+
+    private void refreshSnapshotCountAsync(final TargetSpec target) {
+        if (target == null) return;
+        new Thread(() -> {
+            int count = 0;
+            try {
+                count = TargetVersionStore.listSnapshots(target).size();
+            } catch (Throwable ignored) {
+            }
+            Integer prev = SNAPSHOT_COUNT_CACHE.put(target.id(), count);
+            if (prev == null || prev != count) {
+                ScreenUpdates.post(Dashboard::refreshPreflight);
+            }
+        }, "cw-snap-count").start();
+    }
+
+    private void handleVersionGuardChanged(boolean cleanReinstall, boolean identityRestored) {
+        TargetSpec cur = Targets.current();
+        if (cur != null) {
+            refreshSnapshotCountAsync(cur);
+        }
+        if (dataClean != null) {
+            dataClean.forceRefreshAsync();
+        }
+        if (cleanReinstall && personaPanel != null) {
+            personaPanel.rotateIdentityForAccountSwitch(() -> startScan(false));
+        } else if (personaPanel != null) {
+            personaPanel.reloadRestoredPersona(() -> {
+                if (!maybeSyncRestoredSystemRegion(identityRestored)) {
+                    startScan(false);
+                }
+            });
+        } else {
+            startScan(false);
+        }
+    }
+
+    /**
+     * Synchronizes system-layer per-app locales, timezone, HookConfig, and IP guard when a full
+     * snapshot restore carries a bound region identity — including activating from IDLE after a
+     * reboot so the restored account never launches in a half-unapplied native state.
+     *
+     * @return {@code true} if {@link #doApply()} was started (which schedules its own scan after
+     *         updating {@code ip-guard.conf}); {@code false} if caller should run a scan directly.
+     */
+    private boolean maybeSyncRestoredSystemRegion(boolean identityRestored) {
+        if (regionIdx < 0 || regionIdx >= Regions.ALL.size()) {
+            return false;
+        }
+        boolean active = EnvSession.ACTIVE.equals(EnvSession.phase(this));
+        if (!active) {
+            if (identityRestored) {
+                doApply();
+                return true;
+            }
+            return false;
+        }
+        Regions.R r = Regions.ALL.get(regionIdx);
+        String activeIso = EnvSession.activeIso(this);
+        String activeZone = EnvSession.activeZone(this);
+        String activeLocale = EnvSession.activeLocale(this);
+        boolean isoDiff = r.iso != null && !r.iso.equalsIgnoreCase(activeIso == null ? "" : activeIso);
+        boolean zoneDiff = applyZone != null && !applyZone.equals(activeZone);
+        boolean locDiff = applyLocale != null && !applyLocale.equals(activeLocale);
+        if (isoDiff || zoneDiff || locDiff) {
+            doApply();
+            return true;
+        }
+        return false;
+    }
+
+    private void openVersionGuardForCurrent() {
+        final TargetSpec spec = Targets.current();
+        if (spec == null) return;
+        Targets.State state = Targets.state(spec);
+        VersionGuardSheet.show(Dashboard.this, spec, state, this::handleVersionGuardChanged);
+    }
+
+    private void armBodyguardBlockKillNow() {
+        final TargetSpec target = Targets.current();
+        final String u = uid();
+        final String mode = com.walter.claudewilson.model.BodyguardPolicy.MODE_BLOCK_KILL;
+        BodyguardStore.setMode(this, u, mode);
+        final boolean locked = BodyguardStore.isLocked(this, target.id());
+        final com.walter.claudewilson.model.IpGuardPolicy.Config ipCfg =
+                BodyguardStore.ipGuardConfig(this, u);
+        final String expIso = currentActiveRegionIso();
+        if (RootShell.shellReady()) {
+            new Thread(() -> {
+                RootActions ra = new RootActions(Dashboard.this);
+                ra.syncBodyguardGuardMode(mode);
+                if (RootShell.rootReady()) {
+                    ra.syncBodyguardLock(target, locked);
+                    ra.syncIpGuardDaemon(target, mode, ipCfg, expIso,
+                            com.walter.claudewilson.platform.TablesLoader.load(
+                                    getApplicationContext()));
+                }
+            }, "bg-arm-sync").start();
+        }
+        if (personaPanel != null && RootShell.rootReady() && regionIdx >= 0) {
+            personaPanel.publishCurrent();
+        }
+        Toast.makeText(this,
+                Lang.t("已开启强杀保镖", "Bodyguard Block & Kill armed"),
+                Toast.LENGTH_SHORT).show();
+        requestRender();
     }
 
     private boolean isTargetRunningNow() {
@@ -690,6 +873,12 @@ final class Dashboard extends UiSection {
         new Thread(() -> {
             int ingested = BodyguardExitReader.harvest(activity, target, u, true);
             boolean reconciled = reconcileStaleBodyguardLock(target, u, activeIso);
+            for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+                ingested += BodyguardExitReader.harvest(activity, comp, u, true);
+                if (reconcileStaleBodyguardLock(comp, u, activeIso)) {
+                    reconciled = true;
+                }
+            }
             if (ingested > 0 || reconciled) {
                 ScreenUpdates.post(screen -> {
                     screen.requestRender();
@@ -765,6 +954,7 @@ final class Dashboard extends UiSection {
         new Thread(() -> {
             RootActions ra = new RootActions(activity);
             ra.syncBodyguardGuardMode(activeBgMode);
+            ra.syncActiveTarget(activeRegion ? activeTarget : null);
             ra.syncIpv6Enforcement(!activeRegion || ipv6Spoof);
             boolean reconciled = reconcileStaleBodyguardLock(activeTarget, activeUser, activeIso);
             if (RootShell.rootReady()) {
@@ -939,7 +1129,11 @@ final class Dashboard extends UiSection {
             }
 
             @Override public void resetLocalIdentity() {
-                confirmIdentityReset();
+                if (scroller != null && dataClean != null && dataClean.cardView() != null) {
+                    scroller.smoothScrollTo(0, dataClean.cardView().getTop());
+                } else {
+                    confirmIdentityReset();
+                }
             }
 
             @Override public void applyRegion() {
@@ -998,7 +1192,7 @@ final class Dashboard extends UiSection {
                     final java.util.function.Consumer<String> onStillUnsafe) {
                 final TargetSpec target = Targets.current();
                 final String u = uid();
-                final String lockReason = BodyguardStore.lockReason(Dashboard.this, target.id());
+                final String lockReason = BodyguardStore.lockReasonGroup(Dashboard.this, target);
                 String activeIso = currentActiveRegionIso();
                 final String expIso = !activeIso.isEmpty()
                         ? activeIso
@@ -1029,7 +1223,7 @@ final class Dashboard extends UiSection {
                             ScreenUpdates.post(screen -> IpGuardSheet.showBaselineSwitchConfirm(
                                     screen, baseIp, baseIso, res.liveIp, res.liveIso,
                                     () -> new Thread(() -> {
-                                        BodyguardStore.setLocked(Dashboard.this, target.id(), false);
+                                        BodyguardStore.setLockedGroup(Dashboard.this, target, false);
                                         if (RootShell.rootReady()) {
                                             RootActions ra2 = new RootActions(Dashboard.this);
                                             ra2.updateLastTargetIp(target, res.liveIp, res.liveIso);
@@ -1048,7 +1242,7 @@ final class Dashboard extends UiSection {
                                     }));
                             return;
                         }
-                        BodyguardStore.setLocked(Dashboard.this, target.id(), false);
+                        BodyguardStore.setLockedGroup(Dashboard.this, target, false);
                         if (RootShell.rootReady()) {
                             if (!res.liveIp.isEmpty() && !res.liveIso.isEmpty()
                                     && (baseIp.isEmpty() || !ipCfg.blocksSameCountryFlip())) {
@@ -1083,14 +1277,117 @@ final class Dashboard extends UiSection {
                 }, "bg-verify-unlock").start();
             }
 
-            @Override public void onTargetVersionChanged(boolean cleanReinstall) {
-                if (cleanReinstall && personaPanel != null) {
-                    personaPanel.rotateIdentityForAccountSwitch(() -> startScan(false));
-                } else {
-                    startScan(false);
-                }
+            @Override public void onTargetVersionChanged(boolean cleanReinstall, boolean identityRestored) {
+                handleVersionGuardChanged(cleanReinstall, identityRestored);
+            }
+
+            @Override public void importKeybox() {
+                launchKeyboxImport();
+            }
+
+            @Override public boolean isModelSpoofed() {
+                return isPersonaModelSpoofed();
             }
         }).render(riskModel);
+    }
+
+    private boolean isPersonaModelSpoofed() {
+        return personaPanel != null && personaPanel.isCurrentModelSpoofed();
+    }
+
+    private void launchKeyboxImport() {
+        if (!RootShell.rootReady()) {
+            Toast.makeText(this,
+                    Lang.t("导入 keybox.xml 需要 Root 权限", "Root permission required to import keybox.xml"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).launchKeyboxPicker();
+        }
+    }
+
+    void onKeyboxFilePicked(final android.net.Uri uri) {
+        if (uri == null) return;
+        new Thread(() -> {
+            String xml = readBoundedUtf8(uri,
+                    com.walter.claudewilson.model.KeyboxValidator.MAX_XML_BYTES + 1);
+            final com.walter.claudewilson.model.KeyboxValidator.Result vr =
+                    com.walter.claudewilson.model.KeyboxValidator.validate(
+                            xml, System.currentTimeMillis());
+            if (!vr.importAllowed()) {
+                ScreenUpdates.post(screen -> KeyboxSheets.showReject(
+                        screen, vr, screen::launchKeyboxImport, () -> {
+                            String raw = currentKeystoreModuleRaw();
+                            KeyboxSheets.show(screen, raw, screen.isPersonaModelSpoofed(),
+                                    screen::launchKeyboxImport);
+                        }));
+                return;
+            }
+            final String importOut = TrickyStoreSync.importKeyboxFromXml(
+                    getApplicationContext(), xml);
+            if (importOut.contains("KEYBOX_IMPORT=ok")) {
+                if (personaPanel != null) {
+                    personaPanel.resyncKeystoreIfSpoofedSync();
+                }
+                ClaudeRiskCollector.invalidateCache();
+                ChatGptRiskCollector.invalidateCache();
+            }
+            ScreenUpdates.post(screen -> {
+                if (importOut.contains("KEYBOX_IMPORT=ok")) {
+                    String msg = Lang.t("已校验并导入 keybox", "keybox validated & imported");
+                    Toast.makeText(screen, msg, Toast.LENGTH_LONG).show();
+                    screen.startScan(false);
+                } else if (importOut.contains("no_module")) {
+                    Toast.makeText(screen,
+                            Lang.t("未检测到重签模块目录（/data/adb/teesim 或 tricky_store），请先安装模块",
+                                    "No attest module dir found; install TEESimulator or TrickyStore first"),
+                            Toast.LENGTH_LONG).show();
+                    KeyboxSheets.show(screen, currentKeystoreModuleRaw(),
+                            screen.isPersonaModelSpoofed(), screen::launchKeyboxImport);
+                } else {
+                    Toast.makeText(screen,
+                            Lang.t("导入失败：", "Import failed: ") + importOut,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "cw-keybox-import").start();
+    }
+
+    private String currentKeystoreModuleRaw() {
+        com.walter.claudewilson.model.RiskModel rm = riskModel;
+        if (rm == null) return "";
+        for (com.walter.claudewilson.model.CheckItem ci : rm.items()) {
+            if ("integrity.keystore_module".equals(ci.id()) && ci.isRead()) {
+                return ci.value();
+            }
+        }
+        return "";
+    }
+
+    private String readBoundedUtf8(android.net.Uri uri, int maxBytes) {
+        try {
+            java.io.InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            try {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int total = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > maxBytes) {
+                        return null;
+                    }
+                    bos.write(buf, 0, n);
+                }
+                return new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            } finally {
+                in.close();
+            }
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private String currentActiveRegionIso() {
@@ -1328,9 +1625,24 @@ final class Dashboard extends UiSection {
             chanPill.setOnClickListener(v -> RootShell.requestPerm(1));
         }
         LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, -2);
-        cplp.rightMargin = dp(this, 7);
+        cplp.rightMargin = dp(this, 6);
         chanPill.setLayoutParams(cplp);
         titleRow.addView(chanPill);
+
+        TextView guidePill = txt(Lang.t("向导", "Guide", "手順"), 10, CYAN);
+        guidePill.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        guidePill.setSingleLine(true);
+        guidePill.setPadding(dp(this, 9), dp(this, 5), dp(this, 9), dp(this, 5));
+        GradientDrawable gbg = new GradientDrawable();
+        gbg.setColor(CARD);
+        gbg.setCornerRadius(dp(this, 14));
+        gbg.setStroke(dp(this, 1), STROKE);
+        guidePill.setBackground(gbg);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+        glp.rightMargin = dp(this, 6);
+        guidePill.setLayoutParams(glp);
+        guidePill.setOnClickListener(v -> openPlaybookSheet());
+        titleRow.addView(guidePill);
 
         PrivacyEye eye = new PrivacyEye(this);
         boolean hidden = Privacy.hidden();
@@ -1494,13 +1806,7 @@ final class Dashboard extends UiSection {
         verGuardBtn.setLayoutParams(vglp);
         verGuardBtn.setOnClickListener(v -> {
             dialog.dismiss();
-            VersionGuardSheet.show(Dashboard.this, spec, state, cleanReinstall -> {
-                if (cleanReinstall && personaPanel != null) {
-                    personaPanel.rotateIdentityForAccountSwitch(() -> startScan(false));
-                } else {
-                    startScan(false);
-                }
-            });
+            VersionGuardSheet.show(Dashboard.this, spec, state, this::handleVersionGuardChanged);
         });
 
         buttons.addView(close);
@@ -1598,13 +1904,28 @@ final class Dashboard extends UiSection {
         tlp.bottomMargin = dp(this, 4);
         tray.setLayoutParams(tlp);
 
-        java.util.List<com.walter.claudewilson.model.TargetSpec> all =
-                com.walter.claudewilson.model.TargetRegistry.all();
-        for (int i = 0; i < all.size(); i++) {
-            final com.walter.claudewilson.model.TargetSpec spec = all.get(i);
+        java.util.List<com.walter.claudewilson.model.TargetSpec> primary =
+                com.walter.claudewilson.model.TargetRegistry.primary();
+        for (int i = 0; i < primary.size(); i++) {
+            final com.walter.claudewilson.model.TargetSpec spec = primary.get(i);
             boolean selected = spec == Targets.current();
             boolean locked = !selected && regionIdx >= 0;
             Targets.State st = Targets.state(spec);
+            java.util.List<com.walter.claudewilson.model.TargetSpec> comps =
+                    com.walter.claudewilson.model.TargetRegistry.companions(spec);
+            com.walter.claudewilson.model.TargetSpec auditTarget = spec;
+            Targets.State auditState = st;
+            String companionLine = "";
+            for (com.walter.claudewilson.model.TargetSpec comp : comps) {
+                Targets.State cst = Targets.state(comp);
+                if (cst.checked && cst.installed && !cst.version.isEmpty() && companionLine.isEmpty()) {
+                    companionLine = comp.displayName() + " v" + compactVersion(cst.version);
+                }
+                if (!auditState.needsAudit() && cst.checked && cst.needsAudit()) {
+                    auditTarget = comp;
+                    auditState = cst;
+                }
+            }
 
             LinearLayout seg = new LinearLayout(this);
             seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -1622,14 +1943,18 @@ final class Dashboard extends UiSection {
             seg.setLayoutParams(slp);
 
             LinearLayout left = new LinearLayout(this);
-            left.setOrientation(LinearLayout.HORIZONTAL);
-            left.setGravity(Gravity.CENTER_VERTICAL);
+            left.setOrientation(LinearLayout.VERTICAL);
+            left.setGravity(Gravity.START);
             left.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
 
             TextView name = txt(spec.displayName(), 12, selected ? FG : DIM);
             name.setTypeface(Typeface.DEFAULT_BOLD);
             name.setSingleLine(true);
-            left.addView(name);
+            head.addView(name);
 
             String ver = st.checked && st.installed && !st.version.isEmpty()
                     ? compactVersion(st.version) : "";
@@ -1641,14 +1966,28 @@ final class Dashboard extends UiSection {
                 LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
                 vlp.leftMargin = dp(this, 5);
                 vtv.setLayoutParams(vlp);
-                left.addView(vtv);
+                head.addView(vtv);
+            }
+            left.addView(head);
+
+            if (!companionLine.isEmpty()) {
+                TextView ctv = txt(companionLine, 8.5f, selected ? DIM : MUTE);
+                ctv.setTypeface(Typeface.MONOSPACE);
+                ctv.setSingleLine(true);
+                ctv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                clp.topMargin = dp(this, 1);
+                ctv.setLayoutParams(clp);
+                left.addView(ctv);
             }
             seg.addView(left);
 
             if (locked) {
                 TextView lock = txt("🔒", 9.5f, MUTE);
                 seg.addView(lock);
-            } else if (st.checked && st.needsAudit()) {
+            } else if (auditState.checked && auditState.needsAudit()) {
+                final com.walter.claudewilson.model.TargetSpec aSpec = auditTarget;
+                final Targets.State aSt = auditState;
                 TextView audit = txt(Lang.t("待审计", "audit", "要監査"), 8.5f, AMBER);
                 audit.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                 audit.setPadding(dp(this, 6), dp(this, 1), dp(this, 6), dp(this, 1));
@@ -1657,7 +1996,7 @@ final class Dashboard extends UiSection {
                 abg.setCornerRadius(dp(this, 9));
                 abg.setStroke(dp(this, 1), 0x73E5A93B);
                 audit.setBackground(abg);
-                audit.setOnClickListener(v -> showAuditSentinelDialog(spec, st));
+                audit.setOnClickListener(v -> showAuditSentinelDialog(aSpec, aSt));
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
                 alp.leftMargin = dp(this, 4);
                 audit.setLayoutParams(alp);
@@ -1717,6 +2056,9 @@ final class Dashboard extends UiSection {
             return;
         }
         Targets.select(this, spec);
+        if (personaPanel != null) {
+            personaPanel.syncKeystoreForActiveTargetAsync();
+        }
         regionQuery = "";
         pipelineReport = null;
         riskModel = null;
@@ -1726,6 +2068,7 @@ final class Dashboard extends UiSection {
         render();
         startScan(false);
         if (dataClean != null) dataClean.refreshAsync();
+        refreshSnapshotCountAsync(Targets.current());
     }
 
     /** Persona-layer settings, including the opt-in "rewrite CSC after apply" flag. */
@@ -1963,18 +2306,8 @@ final class Dashboard extends UiSection {
         });
 
         dialog.setContentView(sheet);
-        android.view.Window w = dialog.getWindow();
-        if (w != null) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(CARD);
-            bg.setCornerRadii(new float[]{dp(this, 22), dp(this, 22), dp(this, 22), dp(this, 22), 0, 0, 0, 0});
-            bg.setStroke(dp(this, 1), 0xFF2B454B);
-            w.setBackgroundDrawable(bg);
-            w.setDimAmount(0.68f);
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        UiSection.styleBottomSheetWindow(this, dialog.getWindow(), sheet,
+                CARD, 0xFF2B454B, 22, 0.84f);
         dialog.show();
     }
 
@@ -2604,11 +2937,11 @@ final class Dashboard extends UiSection {
         // Always tear down simulated-region IP Guard & IP-flip locks when reverting to native mode,
         // even if baseline readback reported PARTIAL, so stale region-drift banners never linger.
         final TargetSpec revTarget = Targets.current();
-        if (BodyguardStore.isLocked(this, revTarget.id())) {
-            String revReason = BodyguardStore.lockReason(this, revTarget.id());
+        if (BodyguardStore.isLockedGroup(this, revTarget)) {
+            String revReason = BodyguardStore.lockReasonGroup(this, revTarget);
             if (revReason.isEmpty()
                     || com.walter.claudewilson.model.IpGuardPolicy.isIpFlipSignal(revReason)) {
-                BodyguardStore.setLocked(this, revTarget.id(), false);
+                BodyguardStore.setLockedGroup(this, revTarget, false);
             }
         }
         if (RootShell.rootReady()) {
@@ -2899,18 +3232,8 @@ final class Dashboard extends UiSection {
         sheet.addView(listBox);
 
         dialog.setContentView(sheet);
-        android.view.Window w = dialog.getWindow();
-        if (w != null) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(CARD);
-            bg.setCornerRadii(new float[]{dp(this, 22), dp(this, 22), dp(this, 22), dp(this, 22), 0, 0, 0, 0});
-            bg.setStroke(dp(this, 1), 0xFF2B454B);
-            w.setBackgroundDrawable(bg);
-            w.setDimAmount(0.68f);
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        UiSection.styleBottomSheetWindow(this, dialog.getWindow(), sheet,
+                CARD, 0xFF2B454B, 22, 0.84f);
         dialog.show();
     }
 

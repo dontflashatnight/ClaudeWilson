@@ -52,7 +52,7 @@ final class IpGuardDaemon {
     private static final long ROUTE_LOSS_DEADLINE_MS = 4000L;
     private static final long PROBE_RETRY_WAIT_MS = 350L;
     private static final long POLL_INTERVAL_MS = 60_000L;
-    private static final long CONF_WATCH_FALLBACK_MS = 60_000L;
+    private static final long CONF_WATCH_FALLBACK_MS = 30_000L;
     private static final long CONF_POLL_DEGRADED_MS = 15_000L;
 
     static final String ACTION_BODYGUARD_CHANGED =
@@ -67,12 +67,15 @@ final class IpGuardDaemon {
         final String expectedIso;
         final IpGuardPolicy.Config ipCfg;
         final Set<String> restrictedIsos;
+        final boolean expectTun;
         final boolean expectProxy;
         final long mtime;
+        final java.util.List<String> allIds;
+        final java.util.List<String> allPkgs;
 
         DaemonConfig(String mode, String selfPkg, String targetId, String targetPkg,
                      String targetLabel, String expectedIso, IpGuardPolicy.Config ipCfg,
-                     Set<String> restrictedIsos, boolean expectProxy, long mtime) {
+                     Set<String> restrictedIsos, boolean expectTun, boolean expectProxy, long mtime) {
             this.mode = mode;
             this.selfPkg = selfPkg;
             this.targetId = targetId;
@@ -81,24 +84,50 @@ final class IpGuardDaemon {
             this.expectedIso = expectedIso;
             this.ipCfg = ipCfg;
             this.restrictedIsos = restrictedIsos;
+            this.expectTun = expectTun;
             this.expectProxy = expectProxy;
             this.mtime = mtime;
+            java.util.List<String> ids = new java.util.ArrayList<String>();
+            java.util.List<String> pkgs = new java.util.ArrayList<String>();
+            if (targetId != null && !targetId.isEmpty()) ids.add(targetId);
+            if (targetPkg != null && !targetPkg.isEmpty()) pkgs.add(targetPkg);
+            TargetSpec primarySpec = TargetRegistry.findById(targetId);
+            if (primarySpec != null) {
+                for (TargetSpec comp : TargetRegistry.companions(primarySpec)) {
+                    if (!ids.contains(comp.id())) ids.add(comp.id());
+                    if (!pkgs.contains(comp.packageName())) pkgs.add(comp.packageName());
+                }
+            }
+            this.allIds = java.util.Collections.unmodifiableList(ids);
+            this.allPkgs = java.util.Collections.unmodifiableList(pkgs);
+        }
+
+        boolean matchesPackage(String pkg) {
+            if (pkg == null || pkg.isEmpty()) return false;
+            return allPkgs.contains(pkg);
         }
     }
 
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final AtomicLong generation = new AtomicLong(0L);
+    boolean suppressNotifications;
     private final Object coordLock = new Object();
     private final Object gateLock = new Object();
 
     private volatile DaemonConfig activeCfg;
+    private volatile boolean liveExpectTun = false;
+    private volatile boolean liveExpectVpnSvc = false;
+    private volatile String liveActiveTunIface = "";
+    private volatile boolean tunLockCurrentlyArmed = false;
+    private volatile String tunLockArmedKey = "";
     private volatile String dynamicVpnPkg = "";
     private volatile boolean inProxyApp = false;
     private volatile boolean tempGateEngaged = false;
     private volatile boolean dirtySinceLastVerify = true;
     private volatile long lastVerifiedOkMs = 0L;
-    private volatile String cachedUidPkg = "";
-    private volatile String cachedUid = "";
+    private final java.util.concurrent.ConcurrentHashMap<String, String> uidCache =
+            new java.util.concurrent.ConcurrentHashMap<String, String>();
+    private volatile long packagesListMtime = -1L;
 
     private volatile Process netlinkProc;
     private volatile Process logcatProc;
@@ -115,6 +144,7 @@ final class IpGuardDaemon {
     }
 
     static void runMain() {
+        Bridge.configureDaemonProbeNetworking();
         new IpGuardDaemon().run();
     }
 
@@ -126,6 +156,9 @@ final class IpGuardDaemon {
             return;
         }
         refreshDynamicVpnPkg();
+        liveExpectTun = activeCfg.expectTun;
+        liveExpectVpnSvc = false;
+        refreshDynamicProxyAndHeartbeat(activeCfg, true);
 
         Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
             @Override public void run() {
@@ -211,7 +244,11 @@ final class IpGuardDaemon {
             }
             if (next != cur) {
                 activeCfg = next;
+                liveExpectTun = next.expectTun;
                 refreshDynamicVpnPkg();
+                refreshDynamicProxyAndHeartbeat(next, true);
+            } else {
+                refreshDynamicProxyAndHeartbeat(next, false);
             }
         }
         cleanupAndExit();
@@ -279,7 +316,7 @@ final class IpGuardDaemon {
      * </ul>
      */
     private void handoffOrCleanupOnApkRemoved(DaemonConfig cfg, String oldApkPath) {
-        cleanupAndExit();
+        cleanupAndExit(true);
         String selfPkg = cfg == null ? "" : cfg.selfPkg;
         if (!ShellQuote.packageName(selfPkg)) {
             return;
@@ -336,7 +373,7 @@ final class IpGuardDaemon {
                         new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
                 String line;
                 while (running.get() && (line = br.readLine()) != null) {
-                    int kind = IpGuardPolicy.classifyNetlinkLine(line);
+                    int kind = IpGuardPolicy.classifyNetlinkLine(line, liveActiveTunIface);
                     if (kind == IpGuardPolicy.NETLINK_IGNORE) {
                         continue;
                     }
@@ -361,13 +398,15 @@ final class IpGuardDaemon {
             running.set(false);
             return;
         }
+        refreshDynamicProxyAndHeartbeat(cfg, false);
         dirtySinceLastVerify = true;
+        Bridge.resetProbeNetworkState();
         boolean locked = isTargetLocked(cfg.targetId);
         if (!locked) {
-            if (isTargetAlive(cfg.targetPkg)) {
+            if (anyTargetAlive(cfg)) {
                 // t=0ms fail-closed gate: zero bytes can leak while route/tunnel settles.
                 if (BodyguardPolicy.MODE_BLOCK_KILL.equals(cfg.mode)) {
-                    engageTempGate(cfg.targetPkg);
+                    engageTempGate(cfg);
                 }
                 scheduleVerification("netlink", tunDrop, false);
             } else if (cfg.ipCfg.anyEnabled()) {
@@ -437,14 +476,17 @@ final class IpGuardDaemon {
             running.set(false);
             return;
         }
-        if (!cfg.targetPkg.equals(startedPkg)) {
+        if (!cfg.matchesPackage(startedPkg)) {
             return;
         }
+        // Immediately refresh guard.hb on target launch so waking from overnight Doze never
+        // leaves a stale heartbeat window for the starting target process.
+        refreshDynamicProxyAndHeartbeat(cfg, false);
         if (isTargetLocked(cfg.targetId)) {
             return;
         }
         if (BodyguardPolicy.MODE_BLOCK_KILL.equals(cfg.mode)) {
-            engageTempGate(cfg.targetPkg);
+            engageTempGate(cfg);
         }
         scheduleVerification("target_start", false, false);
     }
@@ -456,6 +498,9 @@ final class IpGuardDaemon {
             return;
         }
         boolean isProxy = IpGuardPolicy.isKnownProxyPackage(pkg, dynamicVpnPkg);
+        if (cfg.matchesPackage(pkg) || cfg.selfPkg.equals(pkg) || isProxy) {
+            refreshDynamicProxyAndHeartbeat(cfg, false);
+        }
         if (isProxy) {
             dirtySinceLastVerify = true;
             if (!inProxyApp) {
@@ -464,8 +509,8 @@ final class IpGuardDaemon {
                 // blocks background target telemetry so zero bytes can touch the new IP.
                 if (BodyguardPolicy.MODE_BLOCK_KILL.equals(cfg.mode)
                         && !isTargetLocked(cfg.targetId)
-                        && isTargetAlive(cfg.targetPkg)) {
-                    engageTempGate(cfg.targetPkg);
+                        && anyTargetAlive(cfg)) {
+                    engageTempGate(cfg);
                 }
             }
             return;
@@ -473,6 +518,7 @@ final class IpGuardDaemon {
         if (inProxyApp) {
             inProxyApp = false;
             dirtySinceLastVerify = true;
+            Bridge.resetProbeNetworkState();
             refreshDynamicVpnPkg();
             boolean locked = isTargetLocked(cfg.targetId);
             if (!locked && cfg.ipCfg.anyEnabled()) {
@@ -499,14 +545,29 @@ final class IpGuardDaemon {
                 return;
             }
         }
+        // Target brought to foreground while locked (e.g. warm resume from RAM), or another
+        // registered target launched while persona is locked onto cfg.targetId -> immediate stop.
+        if (BodyguardPolicy.MODE_BLOCK_KILL.equals(cfg.mode)) {
+            if (cfg.matchesPackage(pkg) && isTargetLocked(cfg.targetId)) {
+                runQuiet("/system/bin/am", "force-stop", pkg);
+                return;
+            }
+            if (!cfg.matchesPackage(pkg)) {
+                TargetSpec other = TargetRegistry.byPackage(pkg);
+                if (other != null && other.hooksEnabled()) {
+                    runQuiet("/system/bin/am", "force-stop", pkg);
+                    return;
+                }
+            }
+        }
         // Target brought to foreground while dirty (e.g. proxy was switched while target was
         // stopped, or >10s since last clean verification): gate & verify immediately unless
         // am_proc_start already engaged the gate moments ago.
-        if (cfg.targetPkg.equals(pkg) && !isTargetLocked(cfg.targetId) && !tempGateEngaged) {
+        if (cfg.matchesPackage(pkg) && !isTargetLocked(cfg.targetId) && !tempGateEngaged) {
             long age = System.currentTimeMillis() - lastVerifiedOkMs;
             if (dirtySinceLastVerify || age > 10_000L) {
                 if (BodyguardPolicy.MODE_BLOCK_KILL.equals(cfg.mode)) {
-                    engageTempGate(cfg.targetPkg);
+                    engageTempGate(cfg);
                 }
                 scheduleVerification("target_resume", false, false);
             }
@@ -548,6 +609,7 @@ final class IpGuardDaemon {
     // ---- Central Event-Driven Coordinator (Zero Hardcoded Sleep + Generation Cancel) ----
 
     private void pulseRouteCondition() {
+        refreshDynamicProxyAndHeartbeat(activeCfg, false);
         synchronized (coordLock) {
             routePulse = true;
             coordLock.notifyAll();
@@ -606,7 +668,7 @@ final class IpGuardDaemon {
         // condition when route/tunnel is genuinely absent (e.g., mid-DHCP or tunnel rebuild).
         long deadline = System.currentTimeMillis()
                 + (tunDrop ? TUN_DROP_DEADLINE_MS : ROUTE_LOSS_DEADLINE_MS);
-        boolean proxyUp = hasProxy();
+        boolean proxyUp = hasProxy(cfg);
         boolean routeUp = hasRoutableDefault();
         while (running.get() && isCurrentGen(myGen) && !inProxyApp
                 && ((cfg.expectProxy && !proxyUp) || !routeUp)) {
@@ -627,7 +689,7 @@ final class IpGuardDaemon {
             if (!isCurrentGen(myGen) || inProxyApp) {
                 return;
             }
-            proxyUp = hasProxy();
+            proxyUp = hasProxy(cfg);
             routeUp = hasRoutableDefault();
         }
         if (!running.get() || !isCurrentGen(myGen) || inProxyApp) {
@@ -663,6 +725,9 @@ final class IpGuardDaemon {
         }
 
         // Step 4: Target-domain split-routing concurrent egress race in-process (zero ART cold-start!).
+        // Evict any lingering pooled sockets and DNS entries first so route/VPN switches never
+        // report a stale pre-VPN interface egress.
+        Bridge.resetProbeNetworkState();
         String[] eg = Bridge.probeEgressFast(cfg.targetId);
         if ((eg[1] == null || eg[1].isEmpty()) && isCurrentGen(myGen) && !inProxyApp && routeUp) {
             // Transient DNS/socket settle right after route install: one tight event-aware retry.
@@ -676,7 +741,7 @@ final class IpGuardDaemon {
             if (!isCurrentGen(myGen) || inProxyApp) {
                 return;
             }
-            proxyUp = hasProxy();
+            proxyUp = hasProxy(cfg);
             if (cfg.expectProxy && !proxyUp) {
                 if (!autoUnlockOnly) {
                     IpGuardPolicy.Verdict dropV = IpGuardPolicy.evaluate(
@@ -686,6 +751,7 @@ final class IpGuardDaemon {
                 }
                 return;
             }
+            Bridge.resetProbeNetworkState();
             eg = Bridge.probeEgressFast(cfg.targetId);
         }
         if (!isCurrentGen(myGen) || inProxyApp) {
@@ -720,7 +786,7 @@ final class IpGuardDaemon {
         if (liveIso.isEmpty()) {
             // Probe unreachable while route/proxy exists: do not strand user on a temp gate
             // unless proxy actually dropped; re-check proxyUp before releasing.
-            if (cfg.expectProxy && !hasProxy()) {
+            if (cfg.expectProxy && !hasProxy(cfg)) {
                 IpGuardPolicy.Verdict dropV = IpGuardPolicy.evaluate(
                         cfg.mode, cfg.ipCfg, cfg.expectedIso, "", true, false, "",
                         cfg.restrictedIsos);
@@ -736,7 +802,32 @@ final class IpGuardDaemon {
                 cfg.mode, cfg.ipCfg, cfg.expectedIso,
                 last[0], last[1], liveIp, liveIso,
                 cfg.expectProxy, proxyUp, "", cfg.restrictedIsos);
+        long nowMs = System.currentTimeMillis();
+        String graceRaw = readSmallText(new File(IpGuardPolicy.restoreGracePath(cfg.targetId)));
+        if (!graceRaw.isEmpty()) {
+            if (IpGuardPolicy.isRestoreGraceSatisfied(graceRaw, cfg.expectedIso, liveIso, nowMs)) {
+                clearRestoreGrace(cfg);
+            } else if (verdict.isKill() && !"vpn_down".equals(verdict.kind)) {
+                boolean targetActive = "target_start".equals(source)
+                        || "target_resume".equals(source)
+                        || anyTargetAlive(cfg);
+                if (IpGuardPolicy.shouldDeferLockForRestoreGrace(
+                        graceRaw, cfg.expectedIso, liveIso, targetActive, nowMs)) {
+                    releaseTempGateIfUnlocked(cfg);
+                    return;
+                }
+            }
+        }
         applyVerdict(cfg, verdict, liveIp, liveIso, source);
+    }
+
+    private void clearRestoreGrace(DaemonConfig cfg) {
+        if (cfg == null) {
+            return;
+        }
+        for (String id : cfg.allIds) {
+            new File(IpGuardPolicy.restoreGracePath(id)).delete();
+        }
     }
 
     private void applyVerdict(DaemonConfig cfg, IpGuardPolicy.Verdict v,
@@ -794,12 +885,21 @@ final class IpGuardDaemon {
 
     // ---- Enforcement, Incident Persistence & Auto-Unlock --------------------------------
 
-    private void engageTempGate(String targetPkg) {
+    private void engageTempGate(DaemonConfig cfg) {
+        if (cfg == null) {
+            return;
+        }
         synchronized (gateLock) {
             if (tempGateEngaged) {
                 return;
             }
-            if (blockTargetUid(targetPkg)) {
+            boolean blockedAny = false;
+            for (String pkg : cfg.allPkgs) {
+                if (blockTargetUid(pkg)) {
+                    blockedAny = true;
+                }
+            }
+            if (blockedAny) {
                 tempGateEngaged = true;
             }
         }
@@ -814,23 +914,34 @@ final class IpGuardDaemon {
                 tempGateEngaged = false;
                 return;
             }
-            unblockTargetUid(cfg == null ? cachedUidPkg : cfg.targetPkg);
+            if (cfg != null) {
+                for (String pkg : cfg.allPkgs) {
+                    unblockTargetUid(pkg);
+                }
+            } else {
+                for (String pkg : uidCache.keySet()) {
+                    unblockTargetUid(pkg);
+                }
+            }
             tempGateEngaged = false;
         }
     }
 
     private void autoUnlockIpLock(DaemonConfig cfg) {
         synchronized (gateLock) {
-            File lf = new File(IpGuardPolicy.LOCK_DIR, cfg.targetId + ".lock");
-            File rf = new File(IpGuardPolicy.lockReasonPath(cfg.targetId));
-            File uf = new File(IpGuardPolicy.LOCK_DIR, cfg.targetId + ".unlock");
-            lf.delete();
-            rf.delete();
-            writeTextFile(uf, String.valueOf(System.currentTimeMillis()));
-            unblockTargetUid(cfg.targetPkg);
+            String now = String.valueOf(System.currentTimeMillis());
+            for (String id : cfg.allIds) {
+                new File(IpGuardPolicy.LOCK_DIR, id + ".lock").delete();
+                new File(IpGuardPolicy.lockReasonPath(id)).delete();
+                writeTextFile(new File(IpGuardPolicy.LOCK_DIR, id + ".unlock"), now);
+            }
+            for (String pkg : cfg.allPkgs) {
+                unblockTargetUid(pkg);
+            }
             tempGateEngaged = false;
         }
         notifyUiChanged(cfg.selfPkg);
+        cancelNotification(cfg.selfPkg, "cw_ip_" + cfg.targetId);
     }
 
     private void emitIncident(DaemonConfig cfg, String action, String signalKey,
@@ -843,14 +954,20 @@ final class IpGuardDaemon {
 
         if ("KILLED".equals(action)) {
             synchronized (gateLock) {
-                blockTargetUid(cfg.targetPkg);
+                for (String pkg : cfg.allPkgs) {
+                    blockTargetUid(pkg);
+                }
                 tempGateEngaged = false;
-                new File(IpGuardPolicy.LOCK_DIR, cfg.targetId + ".unlock").delete();
-                writeTextFile(new File(IpGuardPolicy.LOCK_DIR, cfg.targetId + ".lock"),
-                        String.valueOf(nowMs));
-                writeTextFile(new File(IpGuardPolicy.lockReasonPath(cfg.targetId)), signalKey);
+                String ts = String.valueOf(nowMs);
+                for (String id : cfg.allIds) {
+                    new File(IpGuardPolicy.LOCK_DIR, id + ".unlock").delete();
+                    writeTextFile(new File(IpGuardPolicy.LOCK_DIR, id + ".lock"), ts);
+                    writeTextFile(new File(IpGuardPolicy.lockReasonPath(id)), signalKey);
+                }
             }
-            runQuiet("am", "force-stop", cfg.targetPkg);
+            for (String pkg : cfg.allPkgs) {
+                runQuiet("/system/bin/am", "force-stop", pkg);
+            }
             notifyUiChanged(cfg.selfPkg);
             postNotification(cfg.targetLabel + " Paused", "cw_ip_" + cfg.targetId, notifMsg);
         } else {
@@ -866,7 +983,7 @@ final class IpGuardDaemon {
         if (selfPkg == null || !ShellQuote.packageName(selfPkg)) {
             return;
         }
-        runQuiet("am", "broadcast", "-a", ACTION_BODYGUARD_CHANGED, "-p", selfPkg);
+        runQuiet("/system/bin/am", "broadcast", "-a", ACTION_BODYGUARD_CHANGED, "-p", selfPkg);
     }
 
     private boolean blockTargetUid(String targetPkg) {
@@ -897,8 +1014,56 @@ final class IpGuardDaemon {
         runShell(cmd);
     }
 
+    /**
+     * Architecture B: Arms or clears kernel default-deny tunnel-only chain
+     * {@link IpGuardPolicy#IPTABLES_TUN_LOCK_CHAIN} for active target + companion UIDs so
+     * non-tunnel direct egress is physically rejected at 0ms even if daemon and hooks die.
+     * Strictly gated on {@code EXPECT_TUN=1} so transparent TPROXY/REDIRECT setups are untouched.
+     */
+    private void syncTunLockChain(DaemonConfig cfg, boolean effectiveExpectTun) {
+        try {
+            if (cfg != null && IpGuardPolicy.shouldEngageTunLock(cfg.mode, cfg.ipCfg, effectiveExpectTun)) {
+                java.util.List<String> uids = new java.util.ArrayList<String>();
+                StringBuilder key = new StringBuilder();
+                for (String pkg : cfg.allPkgs) {
+                    String uid = resolveUid(pkg);
+                    if (!uid.isEmpty()) {
+                        uids.add(uid);
+                        key.append(uid).append(',');
+                    }
+                }
+                if (!uids.isEmpty()) {
+                    String activeIface = liveActiveTunIface;
+                    if (activeIface != null && !activeIface.isEmpty()) {
+                        key.append('|').append(activeIface);
+                    }
+                    String k = key.toString();
+                    if (!tunLockCurrentlyArmed || !k.equals(tunLockArmedKey)) {
+                        java.util.List<String> extraIfaces = (activeIface != null && !activeIface.isEmpty())
+                                ? Collections.singletonList(activeIface)
+                                : Collections.<String>emptyList();
+                        runShell(IpGuardPolicy.shellApplyTunLockUidsCommand(uids, extraIfaces));
+                        tunLockCurrentlyArmed = true;
+                        tunLockArmedKey = k;
+                    }
+                    return;
+                }
+            }
+            if (tunLockCurrentlyArmed || tunLockArmedKey.isEmpty()) {
+                runShell(IpGuardPolicy.shellClearTunLockCommand());
+                tunLockCurrentlyArmed = false;
+                tunLockArmedKey = "cleared";
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void syncTunLockChain(DaemonConfig cfg) {
+        syncTunLockChain(cfg, liveExpectTun || (cfg != null && cfg.expectTun));
+    }
+
     private void postNotification(String title, String tag, String body) {
-        if (body == null || body.isEmpty()) {
+        if (suppressNotifications || body == null || body.isEmpty()) {
             return;
         }
         String t = title.replace('\'', ' ').replace('"', ' ');
@@ -908,10 +1073,59 @@ final class IpGuardDaemon {
                 + ">/dev/null 2>&1 || cmd notification post -t \"" + t + "\" \"" + tg + "\" \"" + b + "\" >/dev/null 2>&1 || true");
     }
 
+    private void cancelNotification(String selfPkg, String tag) {
+        if (suppressNotifications || selfPkg == null || !ShellQuote.packageName(selfPkg)
+                || tag == null || tag.isEmpty()) {
+            return;
+        }
+        String tg = tag.replace('\'', ' ').replace('"', ' ');
+        runShell("APK=$(pm path " + selfPkg + " 2>/dev/null | cut -d: -f2); "
+                + "[ -n \"$APK\" ] && su 2000 -c \"app_process -Djava.class.path=$APK /system/bin "
+                + "com.walter.claudewilson.Bridge cancel-notif '" + tg + "'\" >/dev/null 2>&1 || true");
+    }
+
     // ---- Fast Pure-Java OS Probes (Minimal Subprocess Overhead) -------------------------
 
-    private boolean hasProxy() {
-        // 1. Fast pure-filesystem check for VPN/WireGuard/Tailscale tunnels (<0.5ms, zero fork).
+    /**
+     * Name-agnostic active target tunnel detection: resolves the actual Linux FIB route for the
+     * active target UID ({@code ip route get 1.1.1.1 uid <uid>}) and validates kernel TUN/WG
+     * proof ({@code /sys/class/net/<dev>/tun_flags} or {@code DEVTYPE=wireguard}) plus operstate.
+     * Correctly ignores physical NICs, carrier {@code epdg*} tunnels, and unrouted side TUNs
+     * (such as transparent TPROXY's idle {@code netproxy}).
+     */
+    private String detectActiveTargetTunIface(DaemonConfig cfg) {
+        String uid = "";
+        if (cfg != null) {
+            for (String pkg : cfg.allPkgs) {
+                uid = resolveUid(pkg);
+                if (!uid.isEmpty()) {
+                    break;
+                }
+            }
+        }
+        String routeDev = "";
+        if (!uid.isEmpty()) {
+            String routeOut = runExecCapture("ip", "route", "get", "1.1.1.1", "uid", uid);
+            routeDev = IpGuardPolicy.parseRouteDevice(routeOut);
+        }
+        if (!routeDev.isEmpty()) {
+            File devDir = new File("/sys/class/net", routeDev);
+            boolean kernelTun = new File(devDir, "tun_flags").isFile();
+            if (!kernelTun) {
+                String uevent = readSmallText(new File(devDir, "uevent"));
+                if (uevent.contains("DEVTYPE=wireguard")) {
+                    kernelTun = true;
+                }
+            }
+            String st = readSmallText(new File(devDir, "operstate"));
+            boolean operUp = !"down".equalsIgnoreCase(st);
+            if (IpGuardPolicy.isActiveTargetTunnelIface(routeDev, kernelTun, operUp)) {
+                return routeDev;
+            }
+            // Target UID is explicitly routed to a non-tunnel interface (e.g., wlan0 under TPROXY).
+            return "";
+        }
+        // Fallback when UID routing is unavailable (target not yet installed or no default route).
         File netDir = new File("/sys/class/net");
         String[] ifaces = netDir.list();
         if (ifaces != null) {
@@ -919,14 +1133,26 @@ final class IpGuardDaemon {
                 if (IpGuardPolicy.isTunnelInterfaceName(name)) {
                     String st = readSmallText(new File(netDir, name + "/operstate"));
                     if (!"down".equalsIgnoreCase(st)) {
-                        return true;
+                        return name;
                     }
                 }
             }
         }
-        // 2. Fallback for transparent proxy (TProxy/REDIRECT) setups without a tun device.
+        return "";
+    }
+
+    private boolean hasTransparentProxy() {
         String nat = runShellCapture("iptables -t nat -S 2>/dev/null; iptables -t mangle -S 2>/dev/null");
         return nat.contains("-j REDIRECT") || nat.contains("-j TPROXY");
+    }
+
+    private boolean hasActiveVpnService() {
+        String out = runShellCapture("dumpsys connectivity 2>/dev/null | grep -m1 -E 'Transports: [^ ]*VPN'");
+        return !out.trim().isEmpty();
+    }
+
+    private boolean hasProxy(DaemonConfig cfg) {
+        return !detectActiveTargetTunIface(cfg).isEmpty() || hasTransparentProxy();
     }
 
     private boolean hasRoutableDefault() {
@@ -947,9 +1173,9 @@ final class IpGuardDaemon {
         }
     }
 
-    /** Pure /proc scan to test whether targetPkg currently has a live process (~1-3ms, zero fork). */
-    private boolean isTargetAlive(String targetPkg) {
-        if (targetPkg == null || targetPkg.isEmpty()) {
+    /** Pure /proc scan to test whether primary or any companion target has a live process. */
+    private boolean anyTargetAlive(DaemonConfig cfg) {
+        if (cfg == null || cfg.allPkgs.isEmpty()) {
             return false;
         }
         File proc = new File("/proc");
@@ -962,7 +1188,22 @@ final class IpGuardDaemon {
                 continue;
             }
             String cmd = readProcCmdline(new File(proc, name + "/cmdline"));
-            if (targetPkg.equals(cmd)) {
+            if (cfg.allPkgs.contains(cmd)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean invalidateUidCacheIfPackagesChanged() {
+        File pkgList = new File("/data/system/packages.list");
+        long mtime = pkgList.isFile() ? pkgList.lastModified() : -1L;
+        if (mtime > 0L && mtime != packagesListMtime) {
+            boolean hadCached = packagesListMtime > 0L;
+            packagesListMtime = mtime;
+            uidCache.clear();
+            if (hadCached) {
+                tunLockArmedKey = "";
                 return true;
             }
         }
@@ -973,8 +1214,10 @@ final class IpGuardDaemon {
         if (targetPkg == null || !ShellQuote.packageName(targetPkg)) {
             return "";
         }
-        if (targetPkg.equals(cachedUidPkg) && !cachedUid.isEmpty()) {
-            return cachedUid;
+        invalidateUidCacheIfPackagesChanged();
+        String cached = uidCache.get(targetPkg);
+        if (cached != null && !cached.isEmpty()) {
+            return cached;
         }
         // Fast pure-file lookup via /data/system/packages.list (<1ms).
         File pkgList = new File("/data/system/packages.list");
@@ -989,9 +1232,8 @@ final class IpGuardDaemon {
                     if (line.startsWith(prefix)) {
                         String[] parts = line.split("\\s+");
                         if (parts.length >= 2 && parts[1].matches("\\d+")) {
-                            cachedUidPkg = targetPkg;
-                            cachedUid = parts[1];
-                            return cachedUid;
+                            uidCache.put(targetPkg, parts[1]);
+                            return parts[1];
                         }
                         break;
                     }
@@ -1004,9 +1246,8 @@ final class IpGuardDaemon {
         String out = runShellCapture("pm list packages -U " + targetPkg
                 + " 2>/dev/null | sed -n 's/.*uid://p' | head -1").trim();
         if (out.matches("\\d+")) {
-            cachedUidPkg = targetPkg;
-            cachedUid = out;
-            return cachedUid;
+            uidCache.put(targetPkg, out);
+            return out;
         }
         return "";
     }
@@ -1048,6 +1289,12 @@ final class IpGuardDaemon {
         DaemonConfig next = loadConfig(cur == null ? 0L : cur.mtime);
         if (next != cur) {
             activeCfg = next;
+            if (next != null) {
+                liveExpectTun = next.expectTun;
+                refreshDynamicProxyAndHeartbeat(next, true);
+            } else {
+                syncTunLockChain(null, false);
+            }
         }
         return next;
     }
@@ -1072,6 +1319,7 @@ final class IpGuardDaemon {
         String drift = IpGuardPolicy.DRIFT_KILL;
         String sameCc = IpGuardPolicy.DEFAULT_SAME_COUNTRY_POLICY;
         boolean pollMin = true;
+        boolean expectTun = false;
         boolean expectProxy = false;
         Set<String> restricted = new LinkedHashSet<String>();
 
@@ -1099,6 +1347,7 @@ final class IpGuardDaemon {
                 else if ("SAME_COUNTRY_POLICY".equals(k)) {
                     sameCc = IpGuardPolicy.normalizeSameCountryPolicy(v);
                 } else if ("POLL_MIN".equals(k)) pollMin = "1".equals(v);
+                else if ("EXPECT_TUN".equals(k)) expectTun = "1".equals(v);
                 else if ("EXPECT_PROXY".equals(k)) expectProxy = "1".equals(v);
                 else if ("RESTRICTED_CSV".equals(k) && !v.isEmpty()) {
                     for (String iso : v.split(",")) {
@@ -1122,7 +1371,7 @@ final class IpGuardDaemon {
         return new DaemonConfig(mode, selfPkg, targetId, targetPkg,
                 targetLabel.isEmpty() ? targetId : targetLabel,
                 expectedIso, ipCfg, Collections.unmodifiableSet(restricted),
-                expectProxy, mtime);
+                expectTun, expectProxy, mtime);
     }
 
     private void writePidFile() {
@@ -1130,7 +1379,44 @@ final class IpGuardDaemon {
                 String.valueOf(android.os.Process.myPid()));
     }
 
+    private void refreshDynamicProxyAndHeartbeat(DaemonConfig cfg, boolean forceChainSync) {
+        try {
+            boolean pkgsChanged = invalidateUidCacheIfPackagesChanged();
+            String detectedIface = detectActiveTargetTunIface(cfg);
+            boolean tunUp = !detectedIface.isEmpty();
+            boolean tproxyUp = !tunUp && hasTransparentProxy();
+            boolean prevTun = liveExpectTun || (cfg != null && cfg.expectTun);
+            boolean nextExpectTun = IpGuardPolicy.resolveDynamicExpectTun(prevTun, tunUp, tproxyUp);
+            boolean nextVpnSvc = tunUp
+                    ? hasActiveVpnService()
+                    : (tproxyUp ? false : liveExpectVpnSvc);
+            String nextActiveIface = tunUp
+                    ? detectedIface
+                    : (tproxyUp ? "" : liveActiveTunIface);
+            boolean changed = (nextExpectTun != liveExpectTun)
+                    || (nextVpnSvc != liveExpectVpnSvc)
+                    || !nextActiveIface.equals(liveActiveTunIface);
+            liveExpectTun = nextExpectTun;
+            liveExpectVpnSvc = nextVpnSvc;
+            liveActiveTunIface = nextActiveIface;
+            int tunMode = nextExpectTun
+                    ? (nextVpnSvc ? IpGuardPolicy.HB_TUN_VPN_SVC : IpGuardPolicy.HB_TUN_ROOT)
+                    : IpGuardPolicy.HB_TUN_NONE;
+            writeTextFile(new File(IpGuardPolicy.GUARD_HEARTBEAT_PATH),
+                    IpGuardPolicy.formatGuardHeartbeat(
+                            System.currentTimeMillis(), tunUp || tproxyUp, tunMode, nextActiveIface));
+            if (forceChainSync || changed || pkgsChanged) {
+                syncTunLockChain(cfg, nextExpectTun);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void cleanupAndExit() {
+        cleanupAndExit(false);
+    }
+
+    private void cleanupAndExit(boolean keepTunLock) {
         running.set(false);
         synchronized (coordLock) {
             coordLock.notifyAll();
@@ -1140,6 +1426,14 @@ final class IpGuardDaemon {
         String myPid = String.valueOf(android.os.Process.myPid());
         if (myPid.equals(readSmallText(pidFile))) {
             pidFile.delete();
+            new File(IpGuardPolicy.GUARD_HEARTBEAT_PATH).delete();
+            if (!keepTunLock) {
+                runShell(IpGuardPolicy.shellClearTunLockCommand());
+                DaemonConfig cfg = activeCfg;
+                if (cfg != null && cfg.targetId != null && !cfg.targetId.isEmpty()) {
+                    cancelNotification(cfg.selfPkg, "cw_ip_" + cfg.targetId);
+                }
+            }
         }
     }
 

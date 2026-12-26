@@ -72,6 +72,7 @@ final class PersonaState {
     private static final String SPACE_SEED = "root_space_seed.";
     private static final String SALT_VER = "root_salt_ver.";
     private static final String BUILD_PIN = "root_build_pin.";
+    private static final String INSTALL_TS = "root_install_ts.";
     private static final String UNLISTED_ID = "root_unlisted.";
     private static final String IPV6_SPOOF_ENABLED = "global_ipv6_spoof_enabled";
     private static final String IPV6_PREFIX = "root_ipv6pfx.";
@@ -88,6 +89,7 @@ final class PersonaState {
     private static final String LEGACY_AID = "root_aid";
     private static final String LEGACY_DEVICE = "root_dev";
     private static final String LEGACY_SEED = "root_seed";
+    private static final String LAST_RESET_EGRESS_IP = "last_reset_egress_ip.";
     private static final String FILE = "persona-state.json";
 
     private static final Map<String, Store> STORES = new LinkedHashMap<String, Store>();
@@ -823,6 +825,56 @@ final class PersonaState {
         return next;
     }
 
+    /**
+     * Full banned-account rebirth rotation: rotates ANDROID_ID, space_seed, device seed, Wi-Fi
+     * salt, BLE salt, and clears frozen build/profile salts so every derived hardware/SDK ID
+     * (Widevine DRM, AppSetId, AdvertisingId, Wi-Fi BSSID/SSID, BLE, IPv6) mints fresh.
+     */
+    String rotateAllSpaceSeedsForRebirth(String user) {
+        if (user == null || user.isEmpty()) {
+            user = "0";
+        }
+        String nextAid = rotateAndroidId(user);
+        SecureRandom rng = new SecureRandom();
+        long nextSpaceSeed = PersonaSalt.nonZero(rng.nextLong());
+        long nextDevSeed = PersonaSalt.nonZero(rng.nextLong());
+        long nextWifiSalt = PersonaSalt.nonZero(rng.nextLong());
+        long nextBleSalt = PersonaSalt.nonZero(rng.nextLong());
+        Map<String, String> updates = new LinkedHashMap<String, String>();
+        updates.put(SPACE_SEED + user, String.valueOf(nextSpaceSeed));
+        updates.put(SEED + user, String.valueOf(nextDevSeed));
+        updates.put(WIFI_SALT + user, String.valueOf(nextWifiSalt));
+        updates.put(BLE_SALT + user, String.valueOf(nextBleSalt));
+        store.putAll(updates);
+        store.removeByPrefix(BUILD_PIN + user + ".");
+        store.removeByPrefix(PROFILE_SALT + user + ".");
+        store.removeByPrefix(INSTALL_TS + user + ".");
+        return nextAid;
+    }
+
+    /** Optional snapshot-bound firstInstallTime for cross-version AppSetId/Widevine parity. */
+    long installTimeMs(String user, String targetId) {
+        if (targetId == null || targetId.trim().isEmpty()) {
+            return 0L;
+        }
+        String u = (user == null || user.trim().isEmpty()) ? "0" : user.trim();
+        return Math.max(0L, store.getLong(INSTALL_TS + u + "." + targetId.trim(), 0L));
+    }
+
+    /** Records the egress IP active during a rebirth reset to warn on same-IP re-registration. */
+    void recordResetEgressIp(String targetId, String ip) {
+        if (targetId == null || targetId.isEmpty() || ip == null || ip.trim().isEmpty()) {
+            return;
+        }
+        store.putString(LAST_RESET_EGRESS_IP + targetId, ip.trim());
+    }
+
+    String lastResetEgressIp(String targetId) {
+        if (targetId == null || targetId.isEmpty()) return "";
+        String v = store.get(LAST_RESET_EGRESS_IP + targetId, "");
+        return v == null ? "" : v;
+    }
+
     /*
      * Overrides are opt-in. A stored value alone does not mean the user asked for a target: earlier
      * builds wrote one whenever a row was touched, and those leftovers kept reappearing as an
@@ -1025,6 +1077,44 @@ final class PersonaState {
         return store.hasNonEmptyPrefix(REGION_ISO);
     }
 
+    /** Exports this user's allowlisted account-identity entries for per-snapshot binding. */
+    Map<String, String> exportIdentityEntries(String user) {
+        String u = (user == null || user.trim().isEmpty()) ? "0" : user.trim();
+        Map<String, String> snap = store.snapshotAll();
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> e : snap.entrySet()) {
+            if (com.walter.claudewilson.model.PersonaSnapshotCodec.isIdentityKeyForUser(e.getKey(), u)
+                    && e.getValue() != null) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Atomically replaces this user's allowlisted account-identity keys with {@code entries},
+     * leaving network/IPv6/appVis/global keys untouched.
+     */
+    boolean restoreIdentityEntries(String user, Map<String, String> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return false;
+        }
+        String u = (user == null || user.trim().isEmpty()) ? "0" : user.trim();
+        Map<String, String> filtered = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> e : entries.entrySet()) {
+            if (com.walter.claudewilson.model.PersonaSnapshotCodec.isIdentityKeyForUser(e.getKey(), u)
+                    && e.getValue() != null) {
+                filtered.put(e.getKey(), e.getValue());
+            }
+        }
+        if (filtered.isEmpty()) {
+            return false;
+        }
+        store.replaceIdentityForUser(u, filtered);
+        Store.flushPending();
+        return true;
+    }
+
     /** Blocks briefly until queued async disk writes finish (called before zygote soft reboot). */
     static void flushPending() {
         Store.flushPending();
@@ -1128,6 +1218,26 @@ final class PersonaState {
             if (data.remove(key) != null) {
                 save();
             }
+        }
+
+        synchronized Map<String, String> snapshotAll() {
+            return new LinkedHashMap<String, String>(data);
+        }
+
+        synchronized void replaceIdentityForUser(String user, Map<String, String> entries) {
+            Iterator<String> it = data.keySet().iterator();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (com.walter.claudewilson.model.PersonaSnapshotCodec.isIdentityKeyForUser(k, user)) {
+                    it.remove();
+                }
+            }
+            for (Map.Entry<String, String> e : entries.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    data.put(e.getKey(), e.getValue());
+                }
+            }
+            save();
         }
 
         synchronized void removeByPrefix(String prefix) {

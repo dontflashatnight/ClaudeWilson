@@ -39,6 +39,51 @@ final class NativeHooks {
                     // Compatible with prebuilt libcwpersona.so before native rebuild.
                 }
             }
+            if (config != null && HookContext.isModelSpoofed(config)) {
+                com.walter.claudewilson.model.PersonaSynth.VulkanGpu gpu =
+                        com.walter.claudewilson.model.PersonaSynth.vulkanGpuForModel(
+                                config.build.get("BRAND"),
+                                config.build.get("MODEL"),
+                                config.build.get("SOC_MODEL"));
+                try {
+                    if (gpu != null) {
+                        configureVulkan(gpu.vendorId, gpu.deviceId, gpu.deviceName);
+                    } else {
+                        configureVulkan(0, 0, null);
+                    }
+                } catch (UnsatisfiedLinkError ignored) {
+                    // Compatible with prebuilt libcwpersona.so before native rebuild.
+                }
+                try {
+                    if (gpu != null && !gpu.glRenderer.isEmpty()) {
+                        configureGles(gpu.glVendor, gpu.glRenderer);
+                    } else {
+                        configureGles(null, null);
+                    }
+                } catch (UnsatisfiedLinkError ignored) {
+                }
+                try {
+                    int[] cpuFreqs = com.walter.claudewilson.model.PersonaSynth.cpuMaxFreqsKhzForModel(
+                            config.build.get("BRAND"),
+                            config.build.get("MODEL"),
+                            config.build.get("SOC_MODEL"));
+                    configureCpuFreqs(cpuFreqs);
+                } catch (UnsatisfiedLinkError ignored) {
+                }
+            } else {
+                try {
+                    configureVulkan(0, 0, null);
+                } catch (UnsatisfiedLinkError ignored) {
+                }
+                try {
+                    configureGles(null, null);
+                } catch (UnsatisfiedLinkError ignored) {
+                }
+                try {
+                    configureCpuFreqs(null);
+                } catch (UnsatisfiedLinkError ignored) {
+                }
+            }
             ready = ready();
             if (HookEntry.debugLog) {
                 XposedBridge.log("ClaudeWilsonHook native=" + ready);
@@ -59,6 +104,12 @@ final class NativeHooks {
     private static native void configureIpv6(byte[] addr16);
 
     private static native void configureHiddenIfaces(String[] ifaces);
+
+    private static native void configureVulkan(int vendorId, int deviceId, String deviceName);
+
+    private static native void configureGles(String glVendor, String glRenderer);
+
+    private static native void configureCpuFreqs(int[] maxFreqsKhz);
 
     private static native boolean ready();
 }

@@ -127,10 +127,120 @@ final class IdentityHooks {
         }
         hookAdvertisingId(loader, config);
         hookAppSetId(loader, config, targetPackage);
+        hookGmsBlockStore(loader, config);
         hookMediaDrm(loader, config, targetPackage);
+        hookOmapiSecureElement(loader, config);
         hookImeSurface(loader, config);
         hookUsbManager(loader, config);
         hookInstallReferrer(loader);
+    }
+
+    private static final String BLOCKSTORE_CB_DESC =
+            "com.google.android.gms.auth.blockstore.internal.IRetrieveBytesCallback";
+    private static final ThreadLocal<Object> BLOCKSTORE_PARCEL = new ThreadLocal<Object>();
+
+    /**
+     * Isolates GMS Block Store cross-install persistence (e.g. Claude {@code sync_3} read in
+     * {@code h37/d0} case 16) when a space carries an active identity override so a banned-account
+     * blob persisted inside GMS cannot bleed across a local rebirth reset.
+     */
+    private static void hookGmsBlockStore(final ClassLoader loader, final HookConfig config) {
+        if (config == null || config.androidId == null || config.androidId.trim().isEmpty()) {
+            return;
+        }
+        try {
+            Class<?> parcelCls = XposedHelpers.findClass("android.os.Parcel", loader);
+            XposedBridge.hookAllMethods(parcelCls, "enforceInterface",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.getThrowable() != null) return;
+                    if (param.args != null && param.args.length > 0
+                            && BLOCKSTORE_CB_DESC.equals(param.args[0])) {
+                        BLOCKSTORE_PARCEL.set(param.thisObject);
+                    } else if (BLOCKSTORE_PARCEL.get() == param.thisObject) {
+                        BLOCKSTORE_PARCEL.remove();
+                    }
+                }
+            });
+            XC_MethodHook blockstoreByteHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (BLOCKSTORE_PARCEL.get() != param.thisObject) return;
+                    BLOCKSTORE_PARCEL.remove();
+                    Object res = param.getResult();
+                    if (res instanceof byte[] && ((byte[]) res).length > 0) {
+                        param.setResult(new byte[0]);
+                    }
+                }
+            };
+            XposedBridge.hookAllMethods(parcelCls, "createByteArray", blockstoreByteHook);
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook blockstore-ipc: " + t);
+            }
+        }
+        try {
+            Class<?> respCls = XposedHelpers.findClassIfExists(
+                    "com.google.android.gms.auth.blockstore.RetrieveBytesResponse", loader);
+            if (respCls != null) {
+                XposedBridge.hookAllMethods(respCls, "getBlockstoreDataMap",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        param.setResult(java.util.Collections.emptyMap());
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Aligns OMAPI Secure Element reader list ({@code android.se.omapi.SEService.getReaders})
+     * with single-SIM overseas personas by filtering secondary {@code SIM2} hardware slots.
+     */
+    private static void hookOmapiSecureElement(final ClassLoader loader, final HookConfig config) {
+        if (config == null || config.keepRealSim) {
+            return;
+        }
+        try {
+            Class<?> seCls = XposedHelpers.findClassIfExists("android.se.omapi.SEService", loader);
+            if (seCls == null) return;
+            XposedBridge.hookAllMethods(seCls, "getReaders",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    Object res = param.getResult();
+                    if (res == null || !res.getClass().isArray()) return;
+                    int len = java.lang.reflect.Array.getLength(res);
+                    if (len <= 1) return;
+                    java.util.List<Object> kept = new java.util.ArrayList<Object>(len);
+                    for (int i = 0; i < len; i++) {
+                        Object reader = java.lang.reflect.Array.get(res, i);
+                        if (reader == null) continue;
+                        String name = "";
+                        try {
+                            Object n = XposedHelpers.callMethod(reader, "getName");
+                            name = n == null ? "" : String.valueOf(n).toUpperCase(Locale.ROOT);
+                        } catch (Throwable ignored) {
+                        }
+                        if (name.startsWith("SIM") && !name.equals("SIM1") && !name.equals("SIM")) {
+                            continue;
+                        }
+                        kept.add(reader);
+                    }
+                    if (kept.size() != len) {
+                        Object out = java.lang.reflect.Array.newInstance(
+                                res.getClass().getComponentType(), kept.size());
+                        for (int i = 0; i < kept.size(); i++) {
+                            java.lang.reflect.Array.set(out, i, kept.get(i));
+                        }
+                        param.setResult(out);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook omapi: " + t);
+            }
+        }
     }
 
     private static final String APPSET_CALLBACK_DESC =
@@ -160,17 +270,19 @@ final class IdentityHooks {
             @Override public String call() {
                 String id = cachedId[0];
                 if (id == null) {
-                    long installTime = 0L;
-                    try {
-                        android.content.Context ctx = HookContext.app(loader);
-                        if (ctx != null && targetPackage != null && !targetPackage.isEmpty()) {
-                            android.content.pm.PackageInfo pi =
-                                    ctx.getPackageManager().getPackageInfo(targetPackage, 0);
-                            if (pi != null && pi.firstInstallTime > 0L) {
-                                installTime = pi.firstInstallTime;
+                    long installTime = config.installTimeMs > 0L ? config.installTimeMs : 0L;
+                    if (installTime <= 0L) {
+                        try {
+                            android.content.Context ctx = HookContext.app(loader);
+                            if (ctx != null && targetPackage != null && !targetPackage.isEmpty()) {
+                                android.content.pm.PackageInfo pi =
+                                        ctx.getPackageManager().getPackageInfo(targetPackage, 0);
+                                if (pi != null && pi.firstInstallTime > 0L) {
+                                    installTime = pi.firstInstallTime;
+                                }
                             }
+                        } catch (Throwable ignored) {
                         }
-                    } catch (Throwable ignored) {
                     }
                     id = com.walter.claudewilson.model.PersonaSynth.appSetId(
                             config.androidId, installTime);
@@ -340,17 +452,19 @@ final class IdentityHooks {
             @Override public byte[] call() {
                 byte[] id = cachedDrmId[0];
                 if (id == null) {
-                    long installTime = 0L;
-                    try {
-                        android.content.Context ctx = HookContext.app(loader);
-                        if (ctx != null && targetPackage != null && !targetPackage.isEmpty()) {
-                            android.content.pm.PackageInfo pi =
-                                    ctx.getPackageManager().getPackageInfo(targetPackage, 0);
-                            if (pi != null && pi.firstInstallTime > 0L) {
-                                installTime = pi.firstInstallTime;
+                    long installTime = config.installTimeMs > 0L ? config.installTimeMs : 0L;
+                    if (installTime <= 0L) {
+                        try {
+                            android.content.Context ctx = HookContext.app(loader);
+                            if (ctx != null && targetPackage != null && !targetPackage.isEmpty()) {
+                                android.content.pm.PackageInfo pi =
+                                        ctx.getPackageManager().getPackageInfo(targetPackage, 0);
+                                if (pi != null && pi.firstInstallTime > 0L) {
+                                    installTime = pi.firstInstallTime;
+                                }
                             }
+                        } catch (Throwable ignored) {
                         }
-                    } catch (Throwable ignored) {
                     }
                     id = com.walter.claudewilson.model.PersonaSynth.widevineDeviceUniqueId(
                             config.androidId, installTime);
@@ -1264,8 +1378,18 @@ final class IdentityHooks {
         return null;
     }
 
+    private static final ThreadLocal<Boolean> BYPASS_CONFIG_LOCALE = new ThreadLocal<Boolean>();
+
     private static void applyResourcesLocale(ClassLoader loader, final Locale value,
             final android.os.LocaleList locales) {
+        final String primaryTag = value.toLanguageTag();
+        final String[] localeTags = new String[Math.max(1, locales.size())];
+        for (int i = 0; i < locales.size(); i++) {
+            localeTags[i] = locales.get(i).toLanguageTag();
+        }
+        if (locales.size() == 0) {
+            localeTags[0] = primaryTag;
+        }
         try {
             Class<?> localeList = XposedHelpers.findClass("android.os.LocaleList", loader);
             XC_MethodHook defaultLocalesHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
@@ -1284,6 +1408,9 @@ final class IdentityHooks {
             XposedBridge.hookAllMethods(config, "getLocales",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
+                            if (Boolean.TRUE.equals(BYPASS_CONFIG_LOCALE.get())) {
+                                return;
+                            }
                             param.setResult(locales);
                         }
                     });
@@ -1336,8 +1463,31 @@ final class IdentityHooks {
         try {
             Class<?> impl = XposedHelpers.findClass("android.content.res.ResourcesImpl", loader);
             XposedBridge.hookAllConstructors(impl, constructor);
+            XposedBridge.hookAllMethods(impl, "updateConfiguration", constructor);
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook resourcesimpl-ctor: " + t);
+        }
+        try {
+            Class<?> am = XposedHelpers.findClass("android.content.res.AssetManager", loader);
+            XposedBridge.hookAllMethods(am, "setConfiguration",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                        @Override protected void beforeHookedMethod(MethodHookParam param) {
+                            if (param.args == null) {
+                                return;
+                            }
+                            if (param.args.length > 2 && param.args[2] instanceof String) {
+                                param.args[2] = primaryTag;
+                            }
+                            for (int i = 0; i < param.args.length; i++) {
+                                if (param.args[i] instanceof String[]) {
+                                    param.args[i] = localeTags.clone();
+                                    break;
+                                }
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log("ClaudeWilsonHook asset-locale: " + t);
         }
         try {
             XposedHelpers.findAndHookMethod("android.content.res.Resources", loader,
@@ -1448,6 +1598,7 @@ final class IdentityHooks {
         if (!(object instanceof android.content.Context)) {
             return;
         }
+        BYPASS_CONFIG_LOCALE.set(Boolean.TRUE);
         try {
             android.content.Context context = (android.content.Context) object;
             android.content.res.Resources resources = context.getResources();
@@ -1457,6 +1608,8 @@ final class IdentityHooks {
             resources.updateConfiguration(config, resources.getDisplayMetrics());
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook apply-locale: " + t);
+        } finally {
+            BYPASS_CONFIG_LOCALE.remove();
         }
     }
 

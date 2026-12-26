@@ -1,0 +1,383 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "claude": {
+      "id": "claude",
+      "package": "com.anthropic.claude",
+      "display_name": "Claude",
+      "first_party_prefixes": [
+        "Lcom/anthropic/"
+      ],
+      "checklist_file": "app/src/com/walter/claudewilson/model/ClaudeChecklist.java"
+    },
+    "duet": {
+      "id": "duet",
+      "package": "com.anthropic.aibo",
+      "display_name": "Claude Duet",
+      "first_party_prefixes": [
+        "Lcom/anthropic/"
+      ],
+      "checklist_file": "app/src/com/walter/claudewilson/model/ClaudeChecklist.java"
+    },
+    "chatgpt": {
+      "id": "chatgpt",
+      "package": "com.openai.chatgpt",
+      "display_name": "ChatGPT",
+      "first_party_prefixes": [
+        "Lcom/openai/",
+        "Lcom/chatgpt/"
+      ],
+      "checklist_file": "app/src/com/walter/claudewilson/model/ChatGptChecklist.java"
+    }
+  },
+  "telemetry_sdk_prefixes": {
+    "segment": [
+      "Lcom/segment/"
+    ],
+    "sentry": [
+      "Lio/sentry/"
+    ],
+    "datadog": [
+      "Lcom/datadog/"
+    ],
+    "sift": [
+      "Lsiftscience/",
+      "Lcom/sift/"
+    ],
+    "firebase": [
+      "Lcom/google/firebase/"
+    ],
+    "datatransport": [
+      "Lcom/google/android/datatransport/"
+    ],
+    "growthbook": [
+      "Lcom/sdk/growthbook/",
+      "Lcom/growthbook/"
+    ],
+    "statsig": [
+      "Lcom/statsig/"
+    ],
+    "bitdrift": [
+      "Lio/bitdrift/"
+    ],
+    "hcaptcha": [
+      "Lcom/hcaptcha/"
+    ],
+    "play_integrity": [
+      "Lcom/google/android/play/core/integrity/"
+    ],
+    "play_billing": [
+      "Lcom/android/billingclient/"
+    ],
+    "gms_location": [
+      "Lcom/google/android/gms/location/"
+    ],
+    "appsflyer": [
+      "Lcom/appsflyer/"
+    ],
+    "adjust": [
+      "Lcom/adjust/sdk/"
+    ],
+    "amplitude": [
+      "Lcom/amplitude/"
+    ],
+    "mixpanel": [
+      "Lcom/mixpanel/"
+    ],
+    "braze": [
+      "Lcom/braze/",
+      "Lcom/appboy/"
+    ],
+    "datadome": [
+      "Lco/datadome/"
+    ],
+    "fingerprintjs": [
+      "Lcom/fingerprintjs/"
+    ],
+    "cloudflare_turnstile": [
+      "Lcom/cloudflare/"
+    ]
+  },
+  "watched_api_classes": [
+    "Landroid/os/Build;",
+    "Landroid/os/Build$VERSION;",
+    "Landroid/os/SystemProperties;",
+    "Landroid/telephony/TelephonyManager;",
+    "Landroid/telephony/SubscriptionManager;",
+    "Landroid/telephony/SubscriptionInfo;",
+    "Landroid/provider/Settings$Secure;",
+    "Landroid/provider/Settings$Global;",
+    "Landroid/provider/Settings$System;",
+    "Landroid/app/LocaleManager;",
+    "Landroid/os/LocaleList;",
+    "Landroid/location/LocationManager;",
+    "Landroid/location/Location;",
+    "Landroid/location/GnssStatus;",
+    "Lcom/google/android/gms/location/FusedLocationProviderClient;",
+    "Landroid/net/wifi/WifiManager;",
+    "Landroid/net/wifi/WifiInfo;",
+    "Landroid/net/wifi/ScanResult;",
+    "Landroid/net/wifi/WifiSsid;",
+    "Landroid/bluetooth/BluetoothAdapter;",
+    "Landroid/bluetooth/BluetoothDevice;",
+    "Landroid/bluetooth/le/BluetoothLeScanner;",
+    "Landroid/hardware/SensorManager;",
+    "Landroid/net/ConnectivityManager;",
+    "Landroid/net/Network;",
+    "Landroid/net/NetworkCapabilities;",
+    "Landroid/net/LinkProperties;",
+    "Ljava/net/NetworkInterface;",
+    "Ljava/net/ProxySelector;",
+    "Ljava/net/DatagramSocket;",
+    "Landroid/os/ParcelFileDescriptor;",
+    "Landroid/se/omapi/SEService;",
+    "Landroid/se/omapi/Reader;",
+    "Lcom/anthropic/claude/rust/RustSystem;",
+    "Landroid/content/pm/PackageManager;",
+    "Landroid/content/pm/InstallSourceInfo;",
+    "Landroid/media/MediaDrm;",
+    "Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+    "Landroid/security/keystore/KeyInfo;",
+    "Landroid/view/inputmethod/InputMethodManager;",
+    "Landroid/view/inputmethod/InputMethodInfo;",
+    "Landroid/view/textservice/TextServicesManager;",
+    "Landroid/hardware/usb/UsbManager;",
+    "Lcom/google/android/play/core/integrity/IntegrityManager;",
+    "Lcom/google/android/play/core/integrity/StandardIntegrityManager;",
+    "Landroid/os/Debug;",
+    "Landroid/system/Os;",
+    "Lcom/google/android/gms/ads/identifier/AdvertisingIdClient$Info;",
+    "Lcom/android/installreferrer/api/ReferrerDetails;"
+  ],
+  "watched_api_methods_filter": {
+    "Landroid/content/pm/PackageManager;": [
+      "getInstalledPackages",
+      "getInstalledApplications",
+      "getPackageInfo",
+      "getApplicationInfo",
+      "getInstallSourceInfo",
+      "getInstallerPackageName",
+      "hasSystemFeature",
+      "queryIntentActivities"
+    ],
+    "Landroid/provider/Settings$Secure;": [
+      "getString",
+      "getInt",
+      "getLong",
+      "getStringForUser",
+      "getIntForUser"
+    ],
+    "Landroid/provider/Settings$Global;": [
+      "getString",
+      "getInt",
+      "getLong"
+    ],
+    "Landroid/provider/Settings$System;": [
+      "getString",
+      "getInt",
+      "getLong"
+    ],
+    "Landroid/system/Os;": [
+      "access",
+      "stat",
+      "lstat",
+      "uname",
+      "open",
+      "getenv"
+    ],
+    "Landroid/os/Debug;": [
+      "isDebuggerConnected",
+      "waitingForDebugger"
+    ],
+    "Landroid/media/MediaDrm;": [
+      "getPropertyByteArray",
+      "getPropertyString",
+      "getMaxHdcpLevel",
+      "getConnectedHdcpLevel"
+    ],
+    "Landroid/security/keystore/KeyGenParameterSpec$Builder;": [
+      "setAttestationChallenge",
+      "setIsStrongBoxBacked",
+      "setDevicePropertiesAttestationIncluded",
+      "setIdAttestationIncluded"
+    ],
+    "Landroid/security/keystore/KeyInfo;": [
+      "isInsideSecureHardware",
+      "getSecurityLevel"
+    ],
+    "Landroid/view/inputmethod/InputMethodManager;": [
+      "getEnabledInputMethodList",
+      "getInputMethodList",
+      "getEnabledInputMethodSubtypeList",
+      "getCurrentInputMethodSubtype",
+      "getShortcutInputMethodsAndSubtypes",
+      "getLastInputMethodSubtype"
+    ],
+    "Landroid/view/inputmethod/InputMethodInfo;": [
+      "getServiceInfo",
+      "getPackageName",
+      "getId",
+      "getComponent",
+      "getSubtypeAt",
+      "getSubtypeCount"
+    ],
+    "Landroid/view/textservice/TextServicesManager;": [
+      "isSpellCheckerEnabled",
+      "getCurrentSpellCheckerInfo",
+      "getEnabledSpellCheckerInfos"
+    ],
+    "Landroid/hardware/usb/UsbManager;": [
+      "getDeviceList",
+      "getAccessoryList"
+    ],
+    "Landroid/net/ConnectivityManager;": [
+      "getActiveNetwork",
+      "getAllNetworks",
+      "getNetworkCapabilities",
+      "getLinkProperties",
+      "getDefaultProxy"
+    ],
+    "Landroid/net/Network;": [
+      "openConnection",
+      "bindSocket"
+    ],
+    "Ljava/net/ProxySelector;": [
+      "getDefault",
+      "select"
+    ],
+    "Ljava/net/DatagramSocket;": [
+      "connect",
+      "send",
+      "receive"
+    ],
+    "Landroid/os/ParcelFileDescriptor;": [
+      "fromSocket",
+      "getFd"
+    ],
+    "Landroid/se/omapi/SEService;": [
+      "getReaders",
+      "isConnected"
+    ],
+    "Landroid/se/omapi/Reader;": [
+      "getName",
+      "isSecureElementPresent"
+    ],
+    "Lcom/anthropic/claude/rust/RustSystem;": [
+      "adapter",
+      "socket"
+    ],
+    "Landroid/net/NetworkCapabilities;": [
+      "hasTransport",
+      "hasCapability",
+      "getTransportInfo",
+      "getTransportTypes"
+    ],
+    "Landroid/net/LinkProperties;": [
+      "getInterfaceName",
+      "getLinkAddresses",
+      "getRoutes",
+      "getDnsServers",
+      "getHttpProxy",
+      "getDomains"
+    ],
+    "Ljava/net/NetworkInterface;": [
+      "getNetworkInterfaces",
+      "getByName",
+      "getInetAddresses",
+      "getInterfaceAddresses",
+      "getHardwareAddress"
+    ],
+    "Landroid/location/Location;": [
+      "getLatitude",
+      "getLongitude",
+      "isMock",
+      "isFromMockProvider"
+    ],
+    "Landroid/location/LocationManager;": [
+      "getLastKnownLocation",
+      "getCurrentLocation",
+      "requestLocationUpdates",
+      "requestSingleUpdate",
+      "getProviders",
+      "getAllProviders",
+      "getBestProvider",
+      "isLocationEnabled",
+      "isProviderEnabled",
+      "hasProvider",
+      "registerGnssStatusCallback"
+    ]
+  },
+  "watched_native_symbols": [
+    "__system_property_get",
+    "__system_property_find",
+    "__system_property_read",
+    "__system_property_read_callback",
+    "__system_property_foreach",
+    "open",
+    "open64",
+    "openat",
+    "openat64",
+    "fopen",
+    "stat",
+    "stat64",
+    "lstat",
+    "fstatat",
+    "statx",
+    "access",
+    "faccessat",
+    "uname",
+    "getifaddrs",
+    "dl_iterate_phdr",
+    "syscall",
+    "popen",
+    "execve",
+    "posix_spawn",
+    "ptrace",
+    "getsockopt"
+  ],
+  "watched_prop_prefixes": [
+    "ro.build.",
+    "ro.product.",
+    "ro.soc.",
+    "ro.boot.",
+    "ro.hardware",
+    "ro.board.",
+    "ro.debuggable",
+    "ro.secure",
+    "ro.adb.",
+    "ro.kernel.",
+    "ro.crypto.",
+    "ro.sf.",
+    "ro.system.",
+    "ro.vendor.",
+    "ro.odm.",
+    "ro.bootimage.",
+    "gsm.sim.",
+    "gsm.operator.",
+    "gsm.version.",
+    "persist.sys.",
+    "persist.radio.",
+    "sys.oem_unlock",
+    "service.adb.",
+    "ril."
+  ],
+  "watched_path_prefixes": [
+    "/proc/self/maps",
+    "/proc/self/smaps",
+    "/proc/self/status",
+    "/proc/self/stat",
+    "/proc/self/mounts",
+    "/proc/self/mountinfo",
+    "/proc/mounts",
+    "/proc/cpuinfo",
+    "/proc/version",
+    "/proc/net/",
+    "/sys/class/net/",
+    "/sys/devices/",
+    "/system/bin/su",
+    "/system/xbin/su",
+    "/sbin/su",
+    "/su/bin/su",
+    "/data/adb"
+  ]
+}

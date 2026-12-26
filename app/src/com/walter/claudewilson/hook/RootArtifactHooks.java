@@ -260,6 +260,55 @@ final class RootArtifactHooks {
                     }
                 });
             }
+            XposedBridge.hookAllMethods(os, "getenv", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.args.length == 0 || !(param.args[0] instanceof String)) {
+                        return;
+                    }
+                    String key = (String) param.args[0];
+                    Object res = param.getResult();
+                    if (!(res instanceof String)) {
+                        return;
+                    }
+                    String lowKey = key.toLowerCase(java.util.Locale.ROOT);
+                    if ("ld_preload".equals(lowKey) || "http_proxy".equals(lowKey)
+                            || "https_proxy".equals(lowKey) || "all_proxy".equals(lowKey)) {
+                        param.setResult(null);
+                        return;
+                    }
+                    if ("path".equals(lowKey)) {
+                        StringBuilder clean = new StringBuilder();
+                        for (String seg : ((String) res).split(":")) {
+                            String low = seg.toLowerCase(java.util.Locale.ROOT);
+                            if (low.contains("magisk") || low.contains("ksu")
+                                    || low.contains("/su") || low.endsWith("/adb")) {
+                                continue;
+                            }
+                            if (clean.length() > 0) clean.append(':');
+                            clean.append(seg);
+                        }
+                        param.setResult(clean.toString());
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(os, "uname", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    Object res = param.getResult();
+                    if (res == null) {
+                        return;
+                    }
+                    try {
+                        Object rawRel = XposedHelpers.getObjectField(res, "release");
+                        if (rawRel instanceof String) {
+                            String clean = RootArtifactPolicy.sanitizeKernelRelease((String) rawRel);
+                            if (clean != null && !clean.equals(rawRel)) {
+                                XposedHelpers.setObjectField(res, "release", clean);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook root-artifacts Os: " + t);
         }
@@ -284,6 +333,22 @@ final class RootArtifactHooks {
                 }
                 if (RootArtifactPolicy.isMountCommand(param.args[0])) {
                     param.setResult(fakeMountProcess());
+                    return;
+                }
+                if (RootArtifactPolicy.isPingProbeCommand(param.args[0])) {
+                    param.setResult(new FakeProcess("", 1));
+                    return;
+                }
+                if (RootArtifactPolicy.isServiceListCommand(param.args[0])) {
+                    param.setResult(fakeServiceListProcess());
+                    return;
+                }
+                if (RootArtifactPolicy.isDexOptCompileCommand(param.args[0])) {
+                    param.setResult(new FakeProcess("Success\n", 0));
+                    return;
+                }
+                if (RootArtifactPolicy.isHostnameCommand(param.args[0])) {
+                    param.setResult(new FakeProcess("localhost\n", 0));
                     return;
                 }
                 HookConfig cfg = visConfig;
@@ -313,6 +378,22 @@ final class RootArtifactHooks {
                 }
                 if (RootArtifactPolicy.isMountCommand(cmd)) {
                     param.setResult(fakeMountProcess());
+                    return;
+                }
+                if (RootArtifactPolicy.isPingProbeCommand(cmd)) {
+                    param.setResult(new FakeProcess("", 1));
+                    return;
+                }
+                if (RootArtifactPolicy.isServiceListCommand(cmd)) {
+                    param.setResult(fakeServiceListProcess());
+                    return;
+                }
+                if (RootArtifactPolicy.isDexOptCompileCommand(cmd)) {
+                    param.setResult(new FakeProcess("Success\n", 0));
+                    return;
+                }
+                if (RootArtifactPolicy.isHostnameCommand(cmd)) {
+                    param.setResult(new FakeProcess("localhost\n", 0));
                     return;
                 }
                 HookConfig cfg = visConfig;
@@ -377,6 +458,28 @@ final class RootArtifactHooks {
                 + "/dev/block/dm-6 on /data type f2fs (rw,seclabel,nosuid,nodev,noatime)\n");
     }
 
+    /**
+     * Serves {@code service list} in-process with a clean stock Android Binder service table so
+     * login-time anti-fraud probes never see root/Shizuku/LSPosed/custom binder services and never
+     * trip Bodyguard {@code DYNAMIC_CODE} kill gates.
+     */
+    private static Process fakeServiceListProcess() {
+        return new FakeProcess(
+                "Found 12 services:\n"
+                + "0\tactivity: [android.app.IActivityManager]\n"
+                + "1\tactivity_task: [android.app.IActivityTaskManager]\n"
+                + "2\tpackage: [android.content.pm.IPackageManager]\n"
+                + "3\tconnectivity: [android.net.IConnectivityManager]\n"
+                + "4\tlocation: [android.location.ILocationManager]\n"
+                + "5\tphone: [com.android.internal.telephony.ITelephony]\n"
+                + "6\twifi: [android.net.wifi.IWifiManager]\n"
+                + "7\tpower: [android.os.IPowerManager]\n"
+                + "8\twindow: [android.view.IWindowManager]\n"
+                + "9\taudio: [android.media.IAudioService]\n"
+                + "10\tnotification: [android.app.INotificationManager]\n"
+                + "11\tSurfaceFlinger: [android.ui.ISurfaceComposer]\n");
+    }
+
     private static String cleanSecurityProp(String key) {
         if ("ro.debuggable".equals(key)) return "0";
         if ("ro.secure".equals(key)) return "1";
@@ -389,10 +492,16 @@ final class RootArtifactHooks {
 
     private static final class FakeProcess extends Process {
         private final byte[] stdoutBytes;
+        private final int exitCode;
 
         FakeProcess(String stdout) {
+            this(stdout, 0);
+        }
+
+        FakeProcess(String stdout, int exitCode) {
             this.stdoutBytes = stdout == null
                     ? new byte[0] : stdout.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            this.exitCode = exitCode;
         }
 
         @Override public java.io.OutputStream getOutputStream() {
@@ -408,11 +517,11 @@ final class RootArtifactHooks {
         }
 
         @Override public int waitFor() {
-            return 0;
+            return exitCode;
         }
 
         @Override public int exitValue() {
-            return 0;
+            return exitCode;
         }
 
         @Override public void destroy() {

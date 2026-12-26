@@ -7,12 +7,14 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -47,17 +49,27 @@ final class VersionGuardSheet {
     private static final int CYAN = UiSection.CYAN;
 
     interface Callback {
-        void onChanged(boolean cleanReinstall);
+        void onChanged(boolean cleanReinstall, boolean identityRestored);
     }
 
     private VersionGuardSheet() {
     }
 
-    static void show(final Context ctx, final TargetSpec target,
-                     final Targets.State targetState, final Callback callback) {
-        if (ctx == null || target == null) {
+    static void show(final Context ctx, final TargetSpec initialTarget,
+                     final Targets.State initialTargetState, final Callback callback) {
+        if (ctx == null || initialTarget == null) {
             return;
         }
+        final java.util.List<TargetSpec> tabTargets = new java.util.ArrayList<TargetSpec>();
+        tabTargets.add(initialTarget);
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(initialTarget)) {
+            Targets.State cst = Targets.state(comp);
+            if (cst.installed || TargetVersionStore.queryInstalledVersion(ctx, comp.packageName()) != null
+                    || !TargetVersionStore.listSnapshots(comp).isEmpty()) {
+                tabTargets.add(comp);
+            }
+        }
+        final TargetSpec[] selected = new TargetSpec[]{initialTarget};
         final Handler main = new Handler(Looper.getMainLooper());
         final Dialog dialog = new Dialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -86,12 +98,21 @@ final class VersionGuardSheet {
         headLp.bottomMargin = dp(ctx, 12);
         head.setLayoutParams(headLp);
 
-        TextView title = txt(ctx,
-                target.displayName() + " · " + Lang.t("版本备份与锁定", "Backup & Version Lock", "バックアップ・固定"),
+        final TextView title = txt(ctx,
+                initialTarget.displayName() + " · " + Lang.t("版本备份与锁定", "Backup & Version Lock", "バックアップ・固定"),
                 15, FG, true);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         head.addView(title);
         sheet.addView(head);
+
+        final LinearLayout switcherRow = new LinearLayout(ctx);
+        switcherRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-1, -2);
+        swLp.bottomMargin = dp(ctx, 10);
+        switcherRow.setLayoutParams(swLp);
+        if (tabTargets.size() > 1) {
+            sheet.addView(switcherRow);
+        }
 
         final LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -102,6 +123,33 @@ final class VersionGuardSheet {
         final Runnable[] renderBody = new Runnable[1];
 
         renderBody[0] = () -> {
+            final TargetSpec target = selected[0];
+            final Targets.State targetState = target == initialTarget && initialTargetState != null
+                    ? initialTargetState : Targets.state(target);
+            title.setText(target.displayName() + " · "
+                    + Lang.t("版本备份与锁定", "Backup & Version Lock", "バックアップ・固定"));
+            if (tabTargets.size() > 1) {
+                switcherRow.removeAllViews();
+                for (int ti = 0; ti < tabTargets.size(); ti++) {
+                    final TargetSpec cand = tabTargets.get(ti);
+                    boolean on = cand == target;
+                    TextView pill = txt(ctx, cand.displayName(), 11, on ? BG : DIM, true);
+                    pill.setGravity(Gravity.CENTER);
+                    pill.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
+                    pill.setBackground(box(ctx, on ? CYAN : CARD2, on ? CYAN : STROKE, 10));
+                    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1f);
+                    if (ti > 0) plp.leftMargin = dp(ctx, 6);
+                    pill.setLayoutParams(plp);
+                    bindPress(pill);
+                    pill.setOnClickListener(v -> {
+                        if (!busy[0] && selected[0] != cand) {
+                            selected[0] = cand;
+                            renderBody[0].run();
+                        }
+                    });
+                    switcherRow.addView(pill);
+                }
+            }
             body.removeAllViews();
 
             final boolean rootReady = RootShell.rootReady();
@@ -109,6 +157,9 @@ final class VersionGuardSheet {
             final TargetVersionStore.VersionInfo cur =
                     TargetVersionStore.queryInstalledVersion(ctx, target.packageName());
             final long curCode = cur != null ? cur.versionCode : 0L;
+            final long curLastUpdate = cur != null ? cur.lastUpdateTime : 0L;
+            final TargetVersionPolicy.ActiveSnapshotState activeSnap =
+                    TargetVersionStore.readActiveSnapshot(target);
             final AuditedBaselines.Baseline base = targetState != null ? targetState.baseline : null;
             final List<TargetVersionPolicy.SnapshotMeta> snaps =
                     TargetVersionStore.listSnapshots(target);
@@ -157,7 +208,7 @@ final class VersionGuardSheet {
                                     ? Lang.t("已禁止更新", "Updates blocked")
                                     : Lang.t("已解除锁定", "Unlocked");
                             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
-                            if (callback != null) callback.onChanged(false);
+                            if (callback != null) callback.onChanged(false, false);
                         } else {
                             Toast.makeText(ctx,
                                     Lang.t("失败: ", "Failed: ") + res.detail,
@@ -213,7 +264,7 @@ final class VersionGuardSheet {
                                                 ? Lang.t("已改锁当前版本", "Lock updated to current version")
                                                 : Lang.t("失败: ", "Failed: ") + res.detail,
                                         Toast.LENGTH_SHORT).show();
-                                if (res.ok && callback != null) callback.onChanged(false);
+                                if (res.ok && callback != null) callback.onChanged(false, false);
                                 renderBody[0].run();
                             });
                         }, "verguard-relock").start();
@@ -287,28 +338,26 @@ final class VersionGuardSheet {
             backupExecBtn.setOnClickListener(v -> {
                 if (!canBackup) return;
                 busy[0] = true;
-                busyHint[0] = Lang.t("备份中…", "Backing up…");
+                busyHint[0] = Lang.t("检测数据…", "Checking data…");
                 renderBody[0].run();
                 new Thread(() -> {
-                    final TargetVersionStore.OpResult res =
-                            TargetVersionStore.backupCurrentVersion(ctx, target);
-                    main.post(() -> {
-                        busy[0] = false;
-                        busyHint[0] = "";
-                        if (res.ok && res.snapshot != null) {
-                            Toast.makeText(ctx,
-                                    Lang.t("已备份 v", "Backed up v")
-                                            + res.snapshot.versionName,
-                                    Toast.LENGTH_SHORT).show();
-                            if (callback != null) callback.onChanged(false);
-                        } else {
-                            Toast.makeText(ctx,
-                                    Lang.t("备份失败: ", "Backup failed: ") + res.detail,
-                                    Toast.LENGTH_SHORT).show();
-                        }
-                        renderBody[0].run();
-                    });
-                }, "verguard-backup").start();
+                    final boolean hasData = TargetVersionStore.hasBackupableData(target);
+                    if (hasData) {
+                        main.post(() -> {
+                            busyHint[0] = Lang.t("备份中…", "Backing up…");
+                            renderBody[0].run();
+                        });
+                        runBackupWork(ctx, target, main, busy, busyHint, callback, renderBody[0]);
+                    } else {
+                        main.post(() -> {
+                            busy[0] = false;
+                            busyHint[0] = "";
+                            renderBody[0].run();
+                            confirmEmptyBackup(ctx, target, main, busy, busyHint,
+                                    callback, renderBody[0]);
+                        });
+                    }
+                }, "verguard-backup-check").start();
             });
             execWrap.addView(backupExecBtn);
             card2.addView(execWrap);
@@ -324,17 +373,28 @@ final class VersionGuardSheet {
                 ScrollView scroller = new ScrollView(ctx);
                 LinearLayout list = new LinearLayout(ctx);
                 list.setOrientation(LinearLayout.VERTICAL);
+                final String activeSnapId = TargetVersionPolicy.resolveActiveSnapshotId(
+                        activeSnap, snaps, curCode, curLastUpdate);
                 for (int i = 0; i < snaps.size(); i++) {
                     final TargetVersionPolicy.SnapshotMeta snap = snaps.get(i);
                     list.addView(hairline(ctx));
-                    list.addView(snapshotRow(ctx, snap, curCode,
+                    list.addView(snapshotRow(ctx, snap, curCode, activeSnapId,
                             base != null ? base.versionCode() : 0L,
                             lock.locked ? lock.versionCode : 0L,
                             !busy[0] && rootReady,
                             () -> confirmRestore(ctx, target, snap, main, busy, busyHint,
                                     callback, renderBody[0]),
+                            () -> showSnapshotEditDialog(ctx, target, snap, main, busy, busyHint,
+                                    callback, renderBody[0]),
                             () -> {
                                 if (busy[0] || !rootReady) return;
+                                if (snap.pinned) {
+                                    Toast.makeText(ctx,
+                                            Lang.t("已置顶保护，取消置顶后可删除",
+                                                    "Pinned snapshot protected; unpin first"),
+                                            Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
                                 busy[0] = true;
                                 busyHint[0] = Lang.t("正在删除备份…", "Deleting backup…");
                                 renderBody[0].run();
@@ -343,7 +403,7 @@ final class VersionGuardSheet {
                                     main.post(() -> {
                                         busy[0] = false;
                                         busyHint[0] = "";
-                                        if (callback != null) callback.onChanged(false);
+                                        if (callback != null) callback.onChanged(false, false);
                                         renderBody[0].run();
                                     });
                                 }, "verguard-del").start();
@@ -370,24 +430,16 @@ final class VersionGuardSheet {
         renderBody[0].run();
 
         dialog.setContentView(sheet);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFF0F1A1D);
-            float r = dp(ctx, 22);
-            bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-            bg.setStroke(dp(ctx, 1), STROKE2);
-            w.setBackgroundDrawable(bg);
-            w.setDimAmount(0.72f);
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        UiSection.styleBottomSheetWindow(ctx, dialog.getWindow(), sheet,
+                0xFF0F1A1D, STROKE2, 22, 0.86f);
         dialog.show();
     }
 
     private static View snapshotRow(Context ctx, TargetVersionPolicy.SnapshotMeta snap,
-                                    long curCode, long auditedCode, long lockedCode,
-                                    boolean enabled, Runnable onRestore, Runnable onDelete) {
+                                    long curCode, String latestCurrentSnapId,
+                                    long auditedCode, long lockedCode,
+                                    boolean enabled, Runnable onRestore, Runnable onEdit,
+                                    Runnable onDelete) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -396,31 +448,55 @@ final class VersionGuardSheet {
         LinearLayout info = new LinearLayout(ctx);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        bindPress(info);
+        info.setOnClickListener(v -> {
+            if (enabled && onEdit != null) onEdit.run();
+        });
 
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView ver = txt(ctx, "v" + snap.versionName, 11.5f, FG, true);
-        ver.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        ver.setSingleLine(true);
-        ver.setEllipsize(TextUtils.TruncateAt.END);
-        top.addView(ver);
+        boolean hasLabel = snap.label != null && !snap.label.isEmpty();
+        TextView headTv = txt(ctx, hasLabel ? snap.label : ("v" + snap.versionName),
+                11.5f, FG, true);
+        if (!hasLabel) {
+            headTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        }
+        headTv.setSingleLine(true);
+        headTv.setEllipsize(TextUtils.TruncateAt.END);
+        top.addView(headTv);
 
-        if (snap.hasData) {
+        if (snap.pinned) {
+            TextView pinTag = pill(ctx, Lang.t("置顶", "Pin", "固定"),
+                    8.5f, AMBER, 0x1AE5A93B, 0x66E5A93B);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(ctx, 5);
+            pinTag.setLayoutParams(lp);
+            top.addView(pinTag);
+        }
+        if (snap.hasData && !snap.pinned) {
             TextView tag = pill(ctx, Lang.t("含数据", "Full", "全データ"), 8.5f, GREEN, 0x1634D399, 0x5934D399);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = dp(ctx, 6);
+            lp.leftMargin = dp(ctx, 5);
             tag.setLayoutParams(lp);
             top.addView(tag);
         }
-        if (snap.versionCode == curCode) {
+        int badge = TargetVersionPolicy.snapshotBadge(
+                snap, latestCurrentSnapId, curCode, auditedCode);
+        if (badge == TargetVersionPolicy.BADGE_CURRENT) {
             TextView tag = pill(ctx, Lang.t("当前", "Now", "現行"), 8.5f, CYAN, 0x162EC4B6, 0x592EC4B6);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = dp(ctx, 5);
             tag.setLayoutParams(lp);
             top.addView(tag);
-        } else if (auditedCode > 0L && snap.versionCode == auditedCode) {
+        } else if (badge == TargetVersionPolicy.BADGE_SAME_VERSION && !hasLabel) {
+            TextView tag = pill(ctx, Lang.t("同版", "Same", "同版"), 8.5f, MUTE, CARD, STROKE);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(ctx, 5);
+            tag.setLayoutParams(lp);
+            top.addView(tag);
+        } else if (badge == TargetVersionPolicy.BADGE_AUDITED) {
             TextView tag = pill(ctx, Lang.t("已审计", "Audited", "監査済"), 8.5f, AMBER, 0x1AE5A93B, 0x66E5A93B);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = dp(ctx, 5);
@@ -429,17 +505,21 @@ final class VersionGuardSheet {
         }
         info.addView(top);
 
-        String metaLine = TargetVersionPolicy.formatSizeMb(snap.totalBytes())
-                + " · " + snap.apkCount + " APK"
-                + (snap.hasData ? " + " + TargetVersionPolicy.formatSizeMb(snap.dataBytes) + Lang.t(" 数据", " data", " データ") : "")
+        boolean hasComp = snap.companions != null && !snap.companions.isEmpty();
+        String metaLine = (hasLabel ? ("v" + snap.versionName + " · ") : "")
+                + TargetVersionPolicy.formatSizeMb(snap.totalBytes())
+                + (snap.hasData ? (" + " + TargetVersionPolicy.formatSizeMb(snap.dataBytes)
+                + (hasComp ? Lang.t(" 含伴生", " +comp", " 伴生込") : Lang.t(" 数据", " data", " データ"))) : "")
                 + " · " + formatDate(snap.capturedAtMs);
         TextView meta = txt(ctx, metaLine, 9, MUTE, false);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
         meta.setPadding(0, dp(ctx, 2), dp(ctx, 6), 0);
         info.addView(meta);
         row.addView(info);
 
         TextView rb = pill(ctx,
-                Lang.t("一键恢复", "Restore", "復元"),
+                Lang.t("恢复", "Restore", "復元"),
                 9.5f, enabled ? BG : MUTE,
                 enabled ? GREEN : CARD, enabled ? GREEN : STROKE);
         bindPress(rb);
@@ -448,10 +528,23 @@ final class VersionGuardSheet {
         });
         row.addView(rb);
 
-        TextView del = pill(ctx, Lang.t("删", "Del", "削除"),
-                9.5f, enabled ? 0xFFFCA5A5 : MUTE, CARD, enabled ? 0x66E55353 : STROKE);
+        TextView editBtn = pill(ctx, Lang.t("备注", "Tag", "メモ"),
+                9.5f, enabled ? ((hasLabel || snap.pinned) ? CYAN : DIM) : MUTE,
+                CARD, enabled ? ((hasLabel || snap.pinned) ? 0x592EC4B6 : STROKE) : STROKE);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
+        elp.leftMargin = dp(ctx, 5);
+        editBtn.setLayoutParams(elp);
+        bindPress(editBtn);
+        editBtn.setOnClickListener(v -> {
+            if (enabled && onEdit != null) onEdit.run();
+        });
+        row.addView(editBtn);
+
+        boolean delActive = enabled && !snap.pinned;
+        TextView del = pill(ctx, Lang.t("删", "Del", "削"),
+                9.5f, delActive ? 0xFFFCA5A5 : MUTE, CARD, delActive ? 0x66E55353 : STROKE);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
-        dlp.leftMargin = dp(ctx, 6);
+        dlp.leftMargin = dp(ctx, 5);
         del.setLayoutParams(dlp);
         bindPress(del);
         del.setOnClickListener(v -> {
@@ -460,6 +553,208 @@ final class VersionGuardSheet {
         row.addView(del);
 
         return row;
+    }
+
+    private static void showSnapshotEditDialog(final Context ctx, final TargetSpec target,
+                                               final TargetVersionPolicy.SnapshotMeta snap,
+                                               final Handler main, final boolean[] busy,
+                                               final String[] busyHint, final Callback callback,
+                                               final Runnable rerender) {
+        final Dialog dlg = new Dialog(ctx);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(ctx, 20), dp(ctx, 18), dp(ctx, 20), dp(ctx, 16));
+
+        TextView title = txt(ctx,
+                Lang.t("快照备注与保护", "Snapshot Tag & Pin", "メモと保護"),
+                14.5f, FG, true);
+        box.addView(title);
+
+        TextView sub = txt(ctx, "v" + snap.versionName + " · " + formatDate(snap.capturedAtMs),
+                10f, MUTE, false);
+        sub.setTypeface(Typeface.MONOSPACE);
+        sub.setPadding(0, dp(ctx, 3), 0, dp(ctx, 12));
+        box.addView(sub);
+
+        final EditText input = new EditText(ctx);
+        input.setText(snap.label == null ? "" : snap.label);
+        input.setSelection(input.getText().length());
+        input.setHint(Lang.t("备注（如：主号 AU / Pro）", "Label (e.g. Main AU / Pro)", "メモ（例：メイン AU）"));
+        input.setHintTextColor(MUTE);
+        input.setTextColor(FG);
+        input.setTextSize(12.5f);
+        input.setSingleLine(true);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
+        input.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        input.setBackground(box(ctx, BG, STROKE2, 10));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
+        ilp.bottomMargin = dp(ctx, 10);
+        input.setLayoutParams(ilp);
+        box.addView(input);
+
+        final boolean[] pinnedState = new boolean[]{snap.pinned};
+        final LinearLayout pinRow = new LinearLayout(ctx);
+        pinRow.setOrientation(LinearLayout.HORIZONTAL);
+        pinRow.setGravity(Gravity.CENTER_VERTICAL);
+        pinRow.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        pinRow.setBackground(box(ctx, BG, STROKE, 10));
+        LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(-1, -2);
+        prlp.bottomMargin = dp(ctx, 14);
+        pinRow.setLayoutParams(prlp);
+
+        TextView pinLbl = txt(ctx,
+                Lang.t("置顶保护（防自动清理与误删）", "Pin & Protect (skip auto-prune)", "固定保護（誤削除防止）"),
+                11.5f, FG, true);
+        pinLbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        pinRow.addView(pinLbl);
+        final View[] swHolder = new View[]{pillSwitch(ctx, pinnedState[0])};
+        pinRow.addView(swHolder[0]);
+        bindPress(pinRow);
+        pinRow.setOnClickListener(v -> {
+            pinnedState[0] = !pinnedState[0];
+            pinRow.removeView(swHolder[0]);
+            swHolder[0] = pillSwitch(ctx, pinnedState[0]);
+            pinRow.addView(swHolder[0]);
+        });
+        box.addView(pinRow);
+
+        TextView saveBtn = txt(ctx, Lang.t("保存", "Save", "保存"), 11.5f, BG, true);
+        saveBtn.setGravity(Gravity.CENTER);
+        saveBtn.setPadding(0, dp(ctx, 10), 0, dp(ctx, 10));
+        saveBtn.setBackground(box(ctx, GREEN, GREEN, 11));
+        bindPress(saveBtn);
+        saveBtn.setOnClickListener(v -> {
+            final String newLabel = TargetVersionPolicy.sanitizeLabel(
+                    input.getText() == null ? "" : input.getText().toString());
+            final boolean newPinned = pinnedState[0];
+            dlg.dismiss();
+            busy[0] = true;
+            busyHint[0] = Lang.t("保存中…", "Saving…");
+            rerender.run();
+            new Thread(() -> {
+                TargetVersionPolicy.SnapshotMeta updated =
+                        snap.withLabelAndPinned(newLabel, newPinned);
+                boolean ok = TargetVersionStore.updateSnapshotMeta(target, updated);
+                main.post(() -> {
+                    busy[0] = false;
+                    busyHint[0] = "";
+                    if (!ok) {
+                        Toast.makeText(ctx, Lang.t("保存失败", "Save failed"),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    rerender.run();
+                });
+            }, "verguard-meta-save").start();
+        });
+        box.addView(saveBtn);
+
+        TextView cancel = txt(ctx, Lang.t("取消", "Cancel", "キャンセル"), 11, DIM, false);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(ctx, 10), 0, dp(ctx, 4));
+        LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(-1, -2);
+        xlp.topMargin = dp(ctx, 6);
+        cancel.setLayoutParams(xlp);
+        cancel.setOnClickListener(v -> dlg.dismiss());
+        box.addView(cancel);
+
+        dlg.setContentView(box);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(box(ctx, CARD, STROKE2, 18));
+            w.setDimAmount(0.72f);
+            w.setLayout((int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.90f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dlg.show();
+    }
+
+    private static void runBackupWork(final Context ctx, final TargetSpec target,
+                                      final Handler main, final boolean[] busy,
+                                      final String[] busyHint, final Callback callback,
+                                      final Runnable rerender) {
+        final TargetVersionStore.OpResult res =
+                TargetVersionStore.backupCurrentVersion(ctx, target);
+        main.post(() -> {
+            busy[0] = false;
+            busyHint[0] = "";
+            if (res.ok && res.snapshot != null) {
+                Toast.makeText(ctx,
+                        Lang.t("已备份 v", "Backed up v") + res.snapshot.versionName
+                                + (res.snapshot.hasData ? ""
+                                : Lang.t("（仅程序）", " (APK only)")),
+                        Toast.LENGTH_SHORT).show();
+                if (callback != null) callback.onChanged(false, false);
+            } else {
+                Toast.makeText(ctx,
+                        Lang.t("备份失败: ", "Backup failed: ") + res.detail,
+                        Toast.LENGTH_SHORT).show();
+            }
+            rerender.run();
+        });
+    }
+
+    private static void confirmEmptyBackup(final Context ctx, final TargetSpec target,
+                                           final Handler main, final boolean[] busy,
+                                           final String[] busyHint, final Callback callback,
+                                           final Runnable rerender) {
+        final Dialog dlg = new Dialog(ctx);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(ctx, 20), dp(ctx, 18), dp(ctx, 20), dp(ctx, 16));
+
+        TextView title = txt(ctx,
+                Lang.t("当前应用数据为空", "No App Data", "アプリデータが空です"),
+                15, FG, true);
+        title.setPadding(0, 0, 0, dp(ctx, 6));
+        box.addView(title);
+
+        TextView note = txt(ctx,
+                Lang.t("当前目标沙盒为空，继续将仅备份程序安装包（不含账号数据与人设身份），是否继续？",
+                        "Target sandbox is empty. Continuing will back up the APK only (no account data or persona identity). Continue?",
+                        "対象のサンドボックスが空です。続行するとAPKのみ保存されます（データ・人設なし）。続行しますか？"),
+                10.5f, DIM, false);
+        note.setPadding(0, 0, 0, dp(ctx, 12));
+        box.addView(note);
+
+        TextView contBtn = txt(ctx,
+                Lang.t("仍仅备份程序", "Backup APK Only", "APKのみバックアップ"),
+                11, AMBER, true);
+        contBtn.setGravity(Gravity.CENTER);
+        contBtn.setPadding(0, dp(ctx, 10), 0, dp(ctx, 10));
+        contBtn.setBackground(box(ctx, 0x1AE5A93B, 0x66E5A93B, 11));
+        bindPress(contBtn);
+        contBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            busy[0] = true;
+            busyHint[0] = Lang.t("备份中…", "Backing up…");
+            rerender.run();
+            new Thread(() -> runBackupWork(ctx, target, main, busy, busyHint, callback, rerender),
+                    "verguard-backup-empty").start();
+        });
+        box.addView(contBtn);
+
+        TextView cancel = txt(ctx, Lang.t("取消", "Cancel", "キャンセル"), 11, FG, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(ctx, 10), 0, dp(ctx, 6));
+        LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(-1, -2);
+        xlp.topMargin = dp(ctx, 6);
+        cancel.setLayoutParams(xlp);
+        cancel.setOnClickListener(v -> dlg.dismiss());
+        box.addView(cancel);
+
+        dlg.setContentView(box);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(box(ctx, CARD, STROKE2, 18));
+            w.setDimAmount(0.72f);
+            w.setLayout((int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.90f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dlg.show();
     }
 
     private static void confirmRestore(final Context ctx, final TargetSpec target,
@@ -477,8 +772,16 @@ final class VersionGuardSheet {
         TextView title = txt(ctx,
                 Lang.t("恢复 v", "Restore v", "v") + snap.versionName,
                 15, FG, true);
-        title.setPadding(0, 0, 0, dp(ctx, 14));
+        title.setPadding(0, 0, 0, dp(ctx, 6));
         box.addView(title);
+
+        TextView note = txt(ctx,
+                Lang.t("含数据恢复将同步还原该快照绑定的撒盐 ID 与人设地区，并清理浏览器目标域名缓存（不改动网络/VPN 与保镖模式）。",
+                        "Full restore also restores bound salts & persona region and clears target browser cookies (network/VPN & bodyguard untouched).",
+                        "データ含む復元は紐付くソルトID・地域も復元し対象ブラウザCookieを消去します（VPN・ガード設定は不変）。"),
+                10.5f, DIM, false);
+        note.setPadding(0, 0, 0, dp(ctx, 12));
+        box.addView(note);
 
         if (snap.hasData) {
             TextView fullBtn = txt(ctx,
@@ -547,10 +850,25 @@ final class VersionGuardSheet {
                 busy[0] = false;
                 busyHint[0] = "";
                 if (res.ok) {
+                    boolean bClean = "restored_browser_clean".equals(res.detail);
+                    String extra;
+                    if (res.identityRestored && !res.restoredIso.isEmpty()) {
+                        String isoUp = res.restoredIso.toUpperCase(Locale.US);
+                        extra = Lang.t("（已同步原人设 " + isoUp + " 与撒盐 ID，请确认 VPN 节点）",
+                                " (restored " + isoUp + " persona & salts; check VPN)");
+                    } else if (res.identityRestored) {
+                        extra = Lang.t("（已同步原撒盐 ID 与设备身份）",
+                                " (restored bound salts & identity)");
+                    } else if (bClean) {
+                        extra = Lang.t("（已清浏览器目标域名缓存）",
+                                " (browser target cookies cleared)");
+                    } else {
+                        extra = "";
+                    }
                     Toast.makeText(ctx,
-                            Lang.t("已恢复 v", "Restored v") + snap.versionName,
-                            Toast.LENGTH_SHORT).show();
-                    if (callback != null) callback.onChanged(!restoreData);
+                            Lang.t("已恢复 v", "Restored v") + snap.versionName + extra,
+                            Toast.LENGTH_LONG).show();
+                    if (callback != null) callback.onChanged(!restoreData, res.identityRestored);
                 } else {
                     Toast.makeText(ctx,
                             Lang.t("恢复失败: ", "Restore failed: ") + res.detail,

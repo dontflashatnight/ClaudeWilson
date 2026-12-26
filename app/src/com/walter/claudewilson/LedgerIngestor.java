@@ -144,26 +144,47 @@ final class LedgerIngestor {
 
     /** Returns the current incremental byte offset for {@code targetId}'s zero-reboot spool. */
     static long spoolOffset(String targetId) {
+        return spoolOffset(null, targetId);
+    }
+
+    static long spoolOffset(Context context, String targetId) {
         if (targetId == null || targetId.isEmpty()) return 0L;
         Long v = SPOOL_OFFSET.get(targetId);
-        return v == null ? 0L : Math.max(0L, v.longValue());
+        if (v != null) {
+            return Math.max(0L, v.longValue());
+        }
+        if (context != null) {
+            long saved = context.getSharedPreferences(MIGRATED_PREFS, 0)
+                    .getLong("spool_off." + targetId, 0L);
+            if (saved > 0L) {
+                SPOOL_OFFSET.put(targetId, Long.valueOf(saved));
+                return saved;
+            }
+        }
+        return 0L;
+    }
+
+    private static void saveSpoolOffset(Context context, String targetId, long offset) {
+        long clamped = Math.max(0L, offset);
+        SPOOL_OFFSET.put(targetId, Long.valueOf(clamped));
+        if (context != null) {
+            context.getSharedPreferences(MIGRATED_PREFS, 0)
+                    .edit().putLong("spool_off." + targetId, clamped).commit();
+        }
     }
 
     /**
      * Ingests an incremental byte slice drained from {@code /data/local/tmp/claudewilson/telem/<target>.log}
      * (zero reboot, zero system_server dependency, zero target-directory writes).
-     *
-     * <p>Expected format from the merged shell probe:
-     * <pre>
-     *   SZ=&lt;total_bytes&gt;   (or MISSING)
-     *   CWTM1|...
-     * </pre>
-     * Returns {@code -1} when the spool file does not yet exist (caller may lazily provision it),
-     * or the number of newly ingested telemetry records (&gt;= 0).
      */
     static int ingestSpoolSection(Context context, String targetId, String userId,
                                   String rawSection, long requestedOffset) {
-        if (context == null || targetId == null || targetId.isEmpty() || rawSection == null) {
+        return ingestSpoolSection(context, targetId, targetId, userId, rawSection, requestedOffset);
+    }
+
+    static int ingestSpoolSection(Context context, String spoolTargetId, String ledgerTargetId,
+                                  String userId, String rawSection, long requestedOffset) {
+        if (context == null || spoolTargetId == null || spoolTargetId.isEmpty() || rawSection == null) {
             return 0;
         }
         String trimmed = rawSection.trim();
@@ -182,26 +203,30 @@ final class LedgerIngestor {
         if (fileSize < 0L) {
             return 0;
         }
-        if (fileSize < requestedOffset) {
-            // Spool was truncated/rotated; reset cursor so next scan starts cleanly at byte 0.
-            SPOOL_OFFSET.put(targetId, Long.valueOf(0L));
+        String body = nl >= 0 ? rawSection.substring(nl + 1) : "";
+        int endMark = body.lastIndexOf("@@END");
+        if (endMark >= 0) {
+            body = body.substring(0, endMark);
+        }
+        long effectiveReq = requestedOffset;
+        if (body.startsWith("RESET=1\n")) {
+            body = body.substring(8);
+            effectiveReq = 0L;
+        } else if ("RESET=1".equals(body.trim())) {
+            body = "";
+            effectiveReq = 0L;
+        }
+        TelemetryRingCodec.SpoolSlice slice =
+                TelemetryRingCodec.consumeSpoolSlice(body, effectiveReq, fileSize);
+        if (slice.cursorReset) {
+            saveSpoolOffset(context, spoolTargetId, 0L);
             return 0;
         }
-        if (fileSize == requestedOffset || nl < 0) {
-            return 0;
-        }
-        String body = rawSection.substring(nl + 1);
-        if (body.isEmpty()) {
-            return 0;
-        }
-        // Only consume up to the last complete newline so a partial concurrent write is never split.
-        int lastNl = body.lastIndexOf('\n');
-        String complete = lastNl >= 0 ? body.substring(0, lastNl + 1) : body;
-        int consumedBytes = complete.getBytes(StandardCharsets.UTF_8).length;
-        long nextOffset = Math.min(fileSize, requestedOffset + consumedBytes);
-        SPOOL_OFFSET.put(targetId, Long.valueOf(nextOffset));
+        saveSpoolOffset(context, spoolTargetId, slice.nextOffset);
 
-        List<TelemetryRingCodec.Record> recs = TelemetryRingCodec.decodeBatch(complete);
+        String dstTarget = (ledgerTargetId == null || ledgerTargetId.isEmpty())
+                ? spoolTargetId : ledgerTargetId;
+        List<TelemetryRingCodec.Record> recs = slice.records;
         if (!recs.isEmpty()) {
             String u = normalizeUser(userId);
             List<LedgerDb.ObsEntry> batch = new ArrayList<LedgerDb.ObsEntry>(recs.size());
@@ -218,18 +243,18 @@ final class LedgerIngestor {
                 unseen.addAll(r.unseenKeys);
             }
             if (!batch.isEmpty()) {
-                ingestBatchEntries(context, targetId, u, batch);
+                ingestBatchEntries(context, dstTarget, u, batch);
             }
             if (!unseen.isEmpty()) {
-                TelemetryStore.recordUnseenKeys(context, targetId, unseen);
+                TelemetryStore.recordUnseenKeys(context, dstTarget, unseen);
             }
         }
         // Auto-compact spool in place once > 384 KB and fully drained (preserving UID/SELinux label).
-        if (nextOffset >= fileSize && fileSize >= (TelemetryRingCodec.MAX_SPOOL_BYTES * 3L) / 4L) {
-            TargetSpec spec = TargetRegistry.byId(targetId);
+        if (slice.shouldCompact) {
+            TargetSpec spec = TargetRegistry.byId(spoolTargetId);
             if (spec != null && RootShell.rootReady()) {
                 new RootActions(context).truncateTelemetrySpool(spec);
-                SPOOL_OFFSET.put(targetId, Long.valueOf(0L));
+                saveSpoolOffset(context, spoolTargetId, 0L);
             }
         }
         return recs.size();
@@ -248,8 +273,8 @@ final class LedgerIngestor {
         String u = normalizeUser(userId);
         LedgerDb.get(context).clearSpace(targetId, u);
         TelemetryStore.clear(context, targetId);
-        SPOOL_OFFSET.put(targetId, Long.valueOf(0L));
-        if ("claude".equals(targetId)) {
+        saveSpoolOffset(context, targetId, 0L);
+        if ("claude".equals(targetId) || "duet".equals(targetId)) {
             ClaudeRiskCollector.invalidateCache();
         } else if ("chatgpt".equals(targetId)) {
             ChatGptRiskCollector.invalidateCache();
@@ -260,6 +285,11 @@ final class LedgerIngestor {
             RootActions ra = new RootActions(context);
             ra.truncateTelemetrySpool(spec);
             ra.cleanupLegacyTargetFiles(spec);
+            for (TargetSpec comp : TargetRegistry.companions(spec)) {
+                saveSpoolOffset(context, comp.id(), 0L);
+                ra.truncateTelemetrySpool(comp);
+                ra.cleanupLegacyTargetFiles(comp);
+            }
         }
     }
 
@@ -267,7 +297,7 @@ final class LedgerIngestor {
     static void onTargetReinstalled(Context context, String targetId, String userId) {
         if (context == null || targetId == null || targetId.isEmpty()) return;
         TelemetryStore.clear(context, targetId);
-        SPOOL_OFFSET.put(targetId, Long.valueOf(0L));
+        saveSpoolOffset(context, targetId, 0L);
         invalidateMemoryCaches();
         TargetSpec spec = TargetRegistry.byId(targetId);
         if (spec != null && RootShell.rootReady()) {
@@ -363,6 +393,7 @@ final class LedgerIngestor {
 
         addIfPresent(batch, "datadog_anonymous", data.get("datadog_anonymous"), "Datadog", now);
         addIfPresent(batch, "play_country", data.get("datadog_play_country"), "Datadog", now);
+        addIfPresent(batch, "play_country", data.get("revenuecat_storefront"), "RevenueCat", now);
 
         addIfPresent(batch, "segment_anonymous", data.get("segment_anonymous"), "Segment", now);
         addIfPresent(batch, "segment_device", data.get("segment_device"), "Segment", now);

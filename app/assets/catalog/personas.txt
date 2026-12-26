@@ -1,71 +1,91 @@
-# catalog 2026-11-20 (Google Play Certified + dumps.tadiphone.dev official release-keys)
+# catalog 2026-12-24 (Google Play Certified + official 2025-2026 Android 15/16 release-keys)
 # label|manufacturer|brand|model|device|product|hardware|board
 # fingerprint|buildId|incremental|release|sdkInt|securityPatch
 # Overseas & international flagship certified presets (domestic CN, India-only, and low-end models excluded).
 # The picker always adds the running device itself, so this list is extra choices, never the only source.
-Pixel 8 Pro|Google|google|Pixel 8 Pro|husky|husky|husky|husky|google/husky/husky:15/AP3A.241005.015/12266611:user/release-keys|AP3A.241005.015|12266611|15|35|2024-10-05
-Pixel 9 Pro XL|Google|google|Pixel 9 Pro XL|komodo|komodo|komodo|komodo|google/komodo/komodo:15/AP3A.241005.015/12270533:user/release-keys|AP3A.241005.015|12270533|15|35|2024-10-05
-Pixel 8a|Google|google|Pixel 8a|akita|akita|akita|akita|google/akita/akita:15/AP3A.241005.015/12266611:user/release-keys|AP3A.241005.015|12266611|15|35|2024-10-05
-Pixel 7a|Google|google|Pixel 7a|lynx|lynx|lynx|lynx|google/lynx/lynx:15/AP3A.241005.015/12266611:user/release-keys|AP3A.241005.015|12266611|15|35|2024-10-05
-Galaxy S24U|samsung|samsung|SM-S928B|e3q|e3qxeea|qcom|kalama|samsung/e3qxeea/e3q:15/AP3A.240905.015.A2/S928BXXS5AYD4:user/release-keys|AP3A.240905.015.A2|S928BXXS5AYD4|15|35|2024-11-01
-Galaxy A55|samsung|samsung|SM-A556E|a55x|a55xeea|s5e8845|erd8845|samsung/a55xeea/a55x:15/AP3A.240905.015.A2/A556EXXS7AYB4:user/release-keys|AP3A.240905.015.A2|A556EXXS7AYB4|15|35|2024-11-01
-Xiaomi 14|Xiaomi|Xiaomi|23127PN0CG|houji|houji_global|qcom|kalama|Xiaomi/houji_global/houji:15/AQ3A.240829.003/OS2.0.203.0.VNCMIXM:user/release-keys|AQ3A.240829.003|OS2.0.203.0.VNCMIXM|15|35|2024-10-01
-OnePlus 12|OnePlus|OnePlus|CPH2581|OP5959L1|CPH2581EE|qcom|kalama|OnePlus/CPH2581EE/OP5959L1:15/UKQ1.230924.001/R.1e31d5:user/release-keys|UKQ1.230924.001|R.1e31d5|15|35|2024-10-05
-Pixel 9|Google|google|Pixel 9|tokay|tokay|tokay|tokay|google/tokay/tokay:15/AP3A.241005.015/12270533:user/release-keys|AP3A.241005.015|12270533|15|35|2024-10-05
-Pixel 9 Pro|Google|google|Pixel 9 Pro|caiman|caiman|caiman|caiman|google/caiman/caiman:15/AP3A.241005.015/12270533:user/release-keys|AP3A.241005.015|12270533|15|35|2024-10-05
-Pixel 9 Pro Fold|Google|google|Pixel 9 Pro Fold|comet|comet|comet|comet|google/comet/comet:15/AP3A.241005.015.A2/12266611:user/release-keys|AP3A.241005.015.A2|12266611|15|35|2024-10-05
-Pixel 9a|Google|google|Pixel 9a|tegu|tegu|tegu|tegu|google/tegu/tegu:15/AP4A.250105.002/12796397:user/release-keys|AP4A.250105.002|12796397|15|35|2025-01-05
-Galaxy S23U|samsung|samsung|SM-S918B|dm3q|dm3qxeea|qcom|kalama|samsung/dm3qxeea/dm3q:15/AP3A.240905.015.A2/S918BXXS9DYA2:user/release-keys|AP3A.240905.015.A2|S918BXXS9DYA2|15|35|2024-11-01
-Galaxy Z Flip6|samsung|samsung|SM-F741B|b6q|b6qxeea|qcom|kalama|samsung/b6qxeea/b6q:15/AP3A.240905.015.A2/F741BXXS2AYE1:user/release-keys|AP3A.240905.015.A2|F741BXXS2AYE1|15|35|2025-01-01
-Galaxy Z Fold6|samsung|samsung|SM-F956B|q6q|q6qxeea|qcom|kalama|samsung/q6qxeea/q6q:15/AP3A.240905.015.A2/F956BXXS2AXK4:user/release-keys|AP3A.240905.015.A2|F956BXXS2AXK4|15|35|2024-11-01
-Galaxy A56|samsung|samsung|SM-A566B|a56x|a56xeea|s5e8845|erd8845|samsung/a56xeea/a56x:15/AP3A.240905.015.A2/A566BXXS5AYB4:user/release-keys|AP3A.240905.015.A2|A566BXXS5AYB4|15|35|2024-11-01
-Xiaomi 15|Xiaomi|Xiaomi|24129PN74G|dada|dada_global|qcom|sun|Xiaomi/dada_global/dada:15/AQ3A.240812.002/OS2.0.105.0.VOCMIXM:user/release-keys|AQ3A.240812.002|OS2.0.105.0.VOCMIXM|15|35|2024-12-01
-OnePlus 13|OnePlus|OnePlus|CPH2655|OP5D0DL1|CPH2655EE|qcom|sun|OnePlus/CPH2655EE/OP5D0DL1:15/UKQ1.231108.001/V.2f9c1a:user/release-keys|UKQ1.231108.001|V.2f9c1a|15|35|2024-12-05
-Xperia 1 VI|Sony|Sony|XQ-EC54|XQ-EC54|XQ-EC54|qcom|kalama|Sony/XQ-EC54/XQ-EC54:15/69.2.A.2.160/069002A002016001234567890:user/release-keys|69.2.A.2.160|069002A002016001234567890|15|35|2024-10-01
-Nothing 2a|Nothing|Nothing|A142|Aerodactyl|Aerodactyl|mt6886|mt6886|Nothing/Aerodactyl/Aerodactyl:15/AP3A.240905.015.A2/2507082038:user/release-keys|AP3A.240905.015.A2|2507082038|15|35|2025-01-01
-Pixel 10 Pro|Google|google|Pixel 10 Pro|blazer|blazer|blazer|blazer|google/blazer/blazer:16/BP3A.250905.014/13873947:user/release-keys|BP3A.250905.014|13873947|16|36|2025-09-05
-Galaxy S25U|samsung|samsung|SM-S938B|pa3q|pa3qxeea|qcom|sun|samsung/pa3qxeea/pa3q:16/BP3A.250905.014.A2/S938BXXS3BYI2:user/release-keys|BP3A.250905.014.A2|S938BXXS3BYI2|16|36|2025-09-01
-Pixel 6|Google|google|Pixel 6|oriole|oriole|gs101|oriole|google/oriole/oriole:14/UP1A.231005.007/10754064:user/release-keys|UP1A.231005.007|10754064|14|34|2023-10-05
-Pixel 7|Google|google|Pixel 7|panther|panther|gs201|panther|google/panther/panther:14/AP2A.240605.024/11860263:user/release-keys|AP2A.240605.024|11860263|14|34|2024-06-05
-Pixel 7 Pro|Google|google|Pixel 7 Pro|cheetah|cheetah|gs201|cheetah|google/cheetah/cheetah:14/AP2A.240605.024/11860263:user/release-keys|AP2A.240605.024|11860263|14|34|2024-06-05
-Pixel 8|Google|google|Pixel 8|shiba|shiba|zuma|shiba|google/shiba/shiba:14/AP2A.240605.024/11860263:user/release-keys|AP2A.240605.024|11860263|14|34|2024-06-05
-Pixel Tablet|Google|google|Pixel Tablet|tangorpro|tangorpro|gs201|tangorpro|google/tangorpro/tangorpro:14/AP2A.240605.024/11860263:user/release-keys|AP2A.240605.024|11860263|14|34|2024-06-05
-Pixel Fold|Google|google|Pixel Fold|felix|felix|gs201|felix|google/felix/felix:14/UP1A.231005.007/10754064:user/release-keys|UP1A.231005.007|10754064|14|34|2023-10-05
-Pixel 6a|Google|google|Pixel 6a|bluejay|bluejay|gs101|bluejay|google/bluejay/bluejay:14/UP1A.231005.007/10754064:user/release-keys|UP1A.231005.007|10754064|14|34|2023-10-05
-Pixel 6 Pro|Google|google|Pixel 6 Pro|raven|raven|gs101|raven|google/raven/raven:13/TQ1A.230205.002/9471150:user/release-keys|TQ1A.230205.002|9471150|13|33|2023-02-05
-Galaxy S21|samsung|samsung|SM-G991B|essi|o1sxxx|universal2100_r|exynos2100|samsung/o1sxxx/essi:14/UP1A.231005.007/G991BXXSBGXED:user/release-keys|UP1A.231005.007|G991BXXSBGXED|14|34|2024-06-01
-Galaxy S21 Ultra|samsung|samsung|SM-G998B|essi|p3sxxx|universal2100_r|exynos2100|samsung/p3sxxx/essi:14/UP1A.231005.007/G998BXXSBGXED:user/release-keys|UP1A.231005.007|G998BXXSBGXED|14|34|2024-06-01
-Galaxy A15|samsung|samsung|SM-A155F|a15|a15nsxx|mt6789|a15|samsung/a15nsxx/a15:14/UP1A.231005.007/A155FXXU2BXE4:user/release-keys|UP1A.231005.007|A155FXXU2BXE4|14|34|2024-05-01
-Galaxy S23 FE|samsung|samsung|SM-S711B|essi|r11sxxx|universal9925|s5e9925|samsung/r11sxxx/essi:14/UP1A.231005.007/S711BXXS2CXD1:user/release-keys|UP1A.231005.007|S711BXXS2CXD1|14|34|2024-04-01
-Galaxy S24|samsung|samsung|SM-S921B|e1s|e1sxxx|erd9945|s5e9945|samsung/e1sxxx/e1s:14/UP1A.231005.007/S921BXXU1AXCB:user/release-keys|UP1A.231005.007|S921BXXU1AXCB|14|34|2024-04-01
-Galaxy S21 FE|samsung|samsung|SM-G990E|essi|r9sxxx|universal2100_r|exynos2100|samsung/r9sxxx/essi:14/UP1A.231005.007/G990EXXS7FXC2:user/release-keys|UP1A.231005.007|G990EXXS7FXC2|14|34|2024-03-01
-Galaxy M34|samsung|samsung|SM-M346B|essi|m34xnsxx|universal8825|s5e8825|samsung/m34xnsxx/essi:14/UP1A.231005.007/M346BXXS3BXB1:user/release-keys|UP1A.231005.007|M346BXXS3BXB1|14|34|2024-02-01
-Galaxy A24|samsung|samsung|SM-A245F|a24|a24nsxx|mt6789|a24|samsung/a24nsxx/a24:14/UP1A.231005.007/A245FXXS3BXA1:user/release-keys|UP1A.231005.007|A245FXXS3BXA1|14|34|2024-01-01
-Galaxy A25|samsung|samsung|SM-A256E|essi|a25xdxx|universal8825|s5e8825|samsung/a25xdxx/essi:14/UP1A.231005.007/A256EXXS1AXA4:user/release-keys|UP1A.231005.007|A256EXXS1AXA4|14|34|2024-01-01
-Galaxy S24+|samsung|samsung|SM-S926B|e2s|e2sxxx|erd9945|s5e9945|samsung/e2sxxx/e2s:14/UP1A.231005.007/S926BXXU1AWM9:user/release-keys|UP1A.231005.007|S926BXXU1AWM9|14|34|2024-01-01
-Galaxy A54|samsung|samsung|SM-A546B|a54x|a54xnaxx|erd8835|s5e8835|samsung/a54xnaxx/a54x:13/TP1A.220624.014/A546BXXS8CXF1:user/release-keys|TP1A.220624.014|A546BXXS8CXF1|13|33|2024-06-01
-Galaxy S23|samsung|samsung|SM-S911B|dm1q|dm1qxxx|kalama|kalama|samsung/dm1qxxx/dm1q:13/TP1A.220624.014/S911BXXS5CXDE:user/release-keys|TP1A.220624.014|S911BXXS5CXDE|13|33|2024-05-01
-Galaxy A35|samsung|samsung|SM-A356E|a35x|a35xjvxx|erd8835|s5e8835|samsung/a35xjvxx/a35x:13/TP1A.220624.014/A356EXXU1AXD4:user/release-keys|TP1A.220624.014|A356EXXU1AXD4|13|33|2024-04-01
-Galaxy M54|samsung|samsung|SM-M546B|m54x|m54xxx|erd8835|s5e8835|samsung/m54xxx/m54x:13/TP1A.220624.014/M546BXXS4BXD1:user/release-keys|TP1A.220624.014|M546BXXS4BXD1|13|33|2024-04-01
-Galaxy Tab S9 FE+|samsung|samsung|SM-X616B|gts9fep|gts9fepxx|erd8835|s5e8835|samsung/gts9fepxx/gts9fep:13/TP1A.220624.014/X616BXXU3BXDA:user/release-keys|TP1A.220624.014|X616BXXU3BXDA|13|33|2024-04-01
-Galaxy Tab S9 Ultra|samsung|samsung|SM-X916B|gts9u|gts9uxxx|kalama|kalama|samsung/gts9uxxx/gts9u:13/TP1A.220624.014/X916BXXU1BWL1:user/release-keys|TP1A.220624.014|X916BXXU1BWL1|13|33|2023-11-01
-Galaxy S23+|samsung|samsung|SM-S916B|dm2q|dm2qxxx|lahaina|lahaina|samsung/dm2qxxx/dm2q:13/TP1A.220624.014/S916BXXU3ZWHO:user/release-keys|TP1A.220624.014|S916BXXU3ZWHO|13|33|2023-09-01
-Galaxy Tab S9+ (US)|samsung|samsung|SM-X818U|gts9p|gts9psqw|kalama|kalama|samsung/gts9psqw/gts9p:13/TP1A.220624.014/X818USQU1AWG1:user/release-keys|TP1A.220624.014|X818USQU1AWG1|13|33|2023-07-01
-Galaxy Z Flip5 (US)|samsung|samsung|SM-F731U|b5q|b5qsqw|kalama|kalama|samsung/b5qsqw/b5q:13/TP1A.220624.014/F731USQU1AWG3:user/release-keys|TP1A.220624.014|F731USQU1AWG3|13|33|2023-07-01
-Galaxy Z Fold5 (US)|samsung|samsung|SM-F946U|q5q|q5qsqw|kalama|kalama|samsung/q5qsqw/q5q:13/TP1A.220624.014/F946USQU1AWG4:user/release-keys|TP1A.220624.014|F946USQU1AWG4|13|33|2023-07-01
-Xiaomi 12 Pro|Xiaomi|Xiaomi|2201122G|miproduct|zeus_global|taro|taro|Xiaomi/zeus_global/miproduct:14/UKQ1.230917.001/V816.0.2.0.ULBMIXM:user/release-keys|UKQ1.230917.001|V816.0.2.0.ULBMIXM|14|34|2024-04-01
-Xiaomi 13 Pro|Xiaomi|Xiaomi|2210132G|nuwa|nuwa_global|kalama|kalama|Xiaomi/nuwa_global/nuwa:13/TKQ1.221114.001/V816.0.7.0.UMBMIXM:user/release-keys|TKQ1.221114.001|V816.0.7.0.UMBMIXM|13|33|2024-06-01
-Xiaomi 13|Xiaomi|Xiaomi|2211133G|fuxi|fuxi_global|kalama|kalama|Xiaomi/fuxi_global/fuxi:13/TKQ1.221114.001/V816.0.5.0.UMCMIXM:user/release-keys|TKQ1.221114.001|V816.0.5.0.UMCMIXM|13|33|2024-05-01
-Xiaomi 13 Ultra|Xiaomi|Xiaomi|2304FPN6DG|ishtar|ishtar_global|kalama|kalama|Xiaomi/ishtar_global/ishtar:13/TKQ1.221114.001/V816.0.6.0.UMAMIXM:user/release-keys|TKQ1.221114.001|V816.0.6.0.UMAMIXM|13|33|2024-04-01
-Xiaomi Pad 6|Xiaomi|Xiaomi|23043RP34G|pipa|pipa_eea|kona|pipa|Xiaomi/pipa_eea/pipa:13/RKQ1.211001.001/V816.0.5.0.UMZEUXM:user/release-keys|RKQ1.211001.001|V816.0.5.0.UMZEUXM|13|33|2024-03-01
-Xiaomi 12|Xiaomi|Xiaomi|2201123G|cupid|cupid_global|taro|taro|Xiaomi/cupid_global/cupid:13/SKQ1.220303.001/V14.0.6.0.TLCMIXM:user/release-keys|SKQ1.220303.001|V14.0.6.0.TLCMIXM|13|33|2023-09-01
-Xiaomi 13T Pro|Xiaomi|Xiaomi|23078PND5G|corot|corot_eea|common|mgvi_64_armv82|Xiaomi/corot_eea/corot:13/TP1A.220624.014/V14.0.11.0.TMLEUXM:user/release-keys|TP1A.220624.014|V14.0.11.0.TMLEUXM|13|33|2023-09-01
-OnePlus 11|OnePlus|OnePlus|CPH2449|OP594DL1|CPH2449EEA|kalama|kalama|OnePlus/CPH2449EEA/OP594DL1:14/TP1A.220905.001/T.R4T3.17f4d91-3efd-65edb:user/release-keys|TP1A.220905.001|T.R4T3.17f4d91-3efd-65edb|14|34|2024-04-05
-OnePlus 10T|OnePlus|OnePlus|CPH2415|OP5552L1|CPH2415EEA|taro|taro|OnePlus/CPH2415EEA/OP5552L1:14/UKQ1.230924.001/S.14bf5d4_1ec1c_2:user/release-keys|UKQ1.230924.001|S.14bf5d4_1ec1c_2|14|34|2023-11-05
-Zenfone 9|asus|asus|ASUS_AI2202|ASUS_AI2202|WW_AI2202|taro|taro|asus/WW_AI2202/ASUS_AI2202:14/UKQ1.230924.001/34.0304.2004.145:user/release-keys|UKQ1.230924.001|34.0304.2004.145|14|34|2024-07-05
-Zenfone 10|asus|asus|ASUS_AI2302|ASUS_AI2302|WW_AI2302|kalama|kalama|asus/WW_AI2302/ASUS_AI2302:13/TKQ1.220928.001/33.0204.0204.36:user/release-keys|TKQ1.220928.001|33.0204.0204.36|13|33|2024-04-05
-ROG Phone 6D Ultimate|asus|asus|ASUS_AI2203_D|ASUS_AI2203|WW_AI2203|common|mgvi_64_armv82|asus/WW_AI2203/ASUS_AI2203:13/TP1A.220624.014/33.0404.1203.63:user/release-keys|TP1A.220624.014|33.0404.1203.63|13|33|2023-01-05
-CMF Phone 1|Nothing|Nothing|A015|Tetris|Tetris|common|mgvi_64_64only_ww_armv82|Nothing/Tetris/Tetris:14/UP1A.231005.007/2406061805:user/release-keys|UP1A.231005.007|2406061805|14|34|2024-06-01
-Fairphone 4|Fairphone|Fairphone|FP4|FP4|FP4eea|lito|FP4|Fairphone/FP4eea/FP4:13/TKQ1.230127.002/TP2D:user/release-keys|TKQ1.230127.002|TP2D|13|33|2024-03-05
-Fairphone 5|Fairphone|Fairphone|FP5|FP5|FP5|lahaina|FP5|Fairphone/FP5/FP5:13/TKQ1.230127.002/TT4C:user/release-keys|TKQ1.230127.002|TT4C|13|33|2024-03-05
-Moto g14|motorola|motorola|cancun|cancun|cancun_g|UMS9230T|cancun|motorola/cancun_g/cancun:13/TLB33.78-41-1/07072101:user/release-keys|TLB33.78-41-1|07072101|13|33|2023-07-05
+Pixel 10 Pro XL|Google|google|Pixel 10 Pro XL|mustang|mustang|mustang|mustang|google/mustang/mustang:16/BP4A.261105.008/14582104:user/release-keys|BP4A.261105.008|14582104|16|36|2026-11-05
+Pixel 10 Pro|Google|google|Pixel 10 Pro|blazer|blazer|blazer|blazer|google/blazer/blazer:16/BP4A.261105.008/14582104:user/release-keys|BP4A.261105.008|14582104|16|36|2026-11-05
+Pixel 10|Google|google|Pixel 10|frankel|frankel|frankel|frankel|google/frankel/frankel:16/BP4A.261105.008/14582104:user/release-keys|BP4A.261105.008|14582104|16|36|2026-11-05
+Pixel 10 Pro Fold|Google|google|Pixel 10 Pro Fold|rango|rango|rango|rango|google/rango/rango:16/BP4A.261105.008/14582104:user/release-keys|BP4A.261105.008|14582104|16|36|2026-11-05
+Pixel 10a|Google|google|Pixel 10a|stallion|stallion|stallion|stallion|google/stallion/stallion:16/BP4A.261005.012/14491820:user/release-keys|BP4A.261005.012|14491820|16|36|2026-10-05
+Galaxy S26 Ultra|samsung|samsung|SM-S948B|m3q|m3qxeea|qcom|canoe|samsung/m3qxeea/m3q:16/BP4A.261105.004.A2/S948BXXS4CZK2:user/release-keys|BP4A.261105.004.A2|S948BXXS4CZK2|16|36|2026-11-01
+Galaxy S26+|samsung|samsung|SM-S947B|m2s|m2sxeea|s5e9965|erd9965|samsung/m2sxeea/m2s:16/BP4A.261105.004.A2/S947BXXS4CZK2:user/release-keys|BP4A.261105.004.A2|S947BXXS4CZK2|16|36|2026-11-01
+Galaxy S26|samsung|samsung|SM-S942B|m1s|m1sxeea|s5e9965|erd9965|samsung/m1sxeea/m1s:16/BP4A.261105.004.A2/S942BXXS4CZK2:user/release-keys|BP4A.261105.004.A2|S942BXXS4CZK2|16|36|2026-11-01
+Galaxy Z Fold7|samsung|samsung|SM-F966B|q7q|q7qxeea|qcom|sun|samsung/q7qxeea/q7q:16/BP4A.261005.009.A2/F966BXXS3BZJ1:user/release-keys|BP4A.261005.009.A2|F966BXXS3BZJ1|16|36|2026-10-01
+Galaxy Z Flip7|samsung|samsung|SM-F766B|b7s|b7sxeea|s5e9955|erd9955|samsung/b7sxeea/b7s:16/BP4A.261005.009.A2/F766BXXS3BZJ1:user/release-keys|BP4A.261005.009.A2|F766BXXS3BZJ1|16|36|2026-10-01
+Galaxy S25U|samsung|samsung|SM-S938B|pa3q|pa3qxeea|qcom|sun|samsung/pa3qxeea/pa3q:16/BP4A.261105.004.A2/S938BXXS6BZK4:user/release-keys|BP4A.261105.004.A2|S938BXXS6BZK4|16|36|2026-11-01
+Galaxy S25 Edge|samsung|samsung|SM-S937B|psq|psqxeea|qcom|sun|samsung/psqxeea/psq:16/BP4A.260905.011.A2/S937BXXS4BZI2:user/release-keys|BP4A.260905.011.A2|S937BXXS4BZI2|16|36|2026-09-01
+Galaxy S25+|samsung|samsung|SM-S936B|pa2q|pa2qxeea|qcom|sun|samsung/pa2qxeea/pa2q:15/BP1A.250505.005.A2/S936BXXS4AYE2:user/release-keys|BP1A.250505.005.A2|S936BXXS4AYE2|15|35|2025-05-01
+Galaxy S25|samsung|samsung|SM-S931B|pa1q|pa1qxeea|qcom|sun|samsung/pa1qxeea/pa1q:15/BP1A.250505.005.A2/S931BXXS4AYE2:user/release-keys|BP1A.250505.005.A2|S931BXXS4AYE2|15|35|2025-05-01
+OnePlus 15|OnePlus|OnePlus|CPH2747|OP5E93L1|CPH2747EEA|qcom|canoe|OnePlus/CPH2747EEA/OP5E93L1:16/BP4A.261005.001/V.3a8c4e:user/release-keys|BP4A.261005.001|V.3a8c4e|16|36|2026-10-05
+Xiaomi 15 Ultra|Xiaomi|Xiaomi|25010PN30G|xuanyuan|xuanyuan_global|qcom|sun|Xiaomi/xuanyuan_global/xuanyuan:16/BP4A.260905.003/OS3.0.104.0.WOAMIXM:user/release-keys|BP4A.260905.003|OS3.0.104.0.WOAMIXM|16|36|2026-09-01
+Xperia 1 VII|Sony|Sony|XQ-FS54|XQ-FS54|XQ-FS54|qcom|sun|Sony/XQ-FS54/XQ-FS54:16/71.1.A.2.118/071001A002011801234567890:user/release-keys|71.1.A.2.118|071001A002011801234567890|16|36|2026-10-01
+Nothing Phone 3|Nothing|Nothing|A024|Metroid|Metroid|qcom|tuna|Nothing/Metroid/Metroid:16/BP4A.260905.011.A2/2609181940:user/release-keys|BP4A.260905.011.A2|2609181940|16|36|2026-09-01
+Zenfone 12 Ultra|asus|asus|ASUS_AI2501|ASUS_AI2501|WW_AI2501|qcom|sun|asus/WW_AI2501/ASUS_AI2501:16/BP4A.260805.001/36.0404.1810.112:user/release-keys|BP4A.260805.001|36.0404.1810.112|16|36|2026-08-05
+Pixel 9 Pro XL|Google|google|Pixel 9 Pro XL|komodo|komodo|komodo|komodo|google/komodo/komodo:16/BP4A.261005.012/14491820:user/release-keys|BP4A.261005.012|14491820|16|36|2026-10-05
+Pixel 9 Pro|Google|google|Pixel 9 Pro|caiman|caiman|caiman|caiman|google/caiman/caiman:16/BP4A.261005.012/14491820:user/release-keys|BP4A.261005.012|14491820|16|36|2026-10-05
+Pixel 9 Pro Fold|Google|google|Pixel 9 Pro Fold|comet|comet|comet|comet|google/comet/comet:16/BP4A.261005.012.A2/14491820:user/release-keys|BP4A.261005.012.A2|14491820|16|36|2026-10-05
+Pixel 9|Google|google|Pixel 9|tokay|tokay|tokay|tokay|google/tokay/tokay:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel 9a|Google|google|Pixel 9a|tegu|tegu|tegu|tegu|google/tegu/tegu:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel 8 Pro|Google|google|Pixel 8 Pro|husky|husky|husky|husky|google/husky/husky:16/BP4A.260905.015/14392418:user/release-keys|BP4A.260905.015|14392418|16|36|2026-09-05
+Pixel 8|Google|google|Pixel 8|shiba|shiba|zuma|shiba|google/shiba/shiba:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel 8a|Google|google|Pixel 8a|akita|akita|akita|akita|google/akita/akita:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel 7a|Google|google|Pixel 7a|lynx|lynx|lynx|lynx|google/lynx/lynx:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Galaxy S24U|samsung|samsung|SM-S928B|e3q|e3qxeea|qcom|kalama|samsung/e3qxeea/e3q:16/BP4A.260905.011.A2/S928BXXS7CZI4:user/release-keys|BP4A.260905.011.A2|S928BXXS7CZI4|16|36|2026-09-01
+Galaxy S24+|samsung|samsung|SM-S926B|e2s|e2sxxx|erd9945|s5e9945|samsung/e2sxxx/e2s:15/BP1A.250505.005.A2/S926BXXS5BYE3:user/release-keys|BP1A.250505.005.A2|S926BXXS5BYE3|15|35|2025-05-01
+Galaxy S24|samsung|samsung|SM-S921B|e1s|e1sxxx|erd9945|s5e9945|samsung/e1sxxx/e1s:15/BP1A.250505.005.A2/S921BXXS5BYE3:user/release-keys|BP1A.250505.005.A2|S921BXXS5BYE3|15|35|2025-05-01
+Galaxy Z Fold6|samsung|samsung|SM-F956B|q6q|q6qxeea|qcom|kalama|samsung/q6qxeea/q6q:16/BP4A.260805.014.A2/F956BXXS5CZH2:user/release-keys|BP4A.260805.014.A2|F956BXXS5CZH2|16|36|2026-08-01
+Galaxy Z Flip6|samsung|samsung|SM-F741B|b6q|b6qxeea|qcom|kalama|samsung/b6qxeea/b6q:15/BP1A.250505.005.A2/F741BXXS4AYE1:user/release-keys|BP1A.250505.005.A2|F741BXXS4AYE1|15|35|2025-05-01
+Galaxy A56|samsung|samsung|SM-A566B|a56x|a56xeea|s5e8855|erd8855|samsung/a56xeea/a56x:16/BP4A.260905.011.A2/A566BXXS6BZI4:user/release-keys|BP4A.260905.011.A2|A566BXXS6BZI4|16|36|2026-09-01
+Galaxy A55|samsung|samsung|SM-A556E|a55x|a55xeea|s5e8845|erd8845|samsung/a55xeea/a55x:15/BP1A.250505.005.A2/A556EXXS9AYE4:user/release-keys|BP1A.250505.005.A2|A556EXXS9AYE4|15|35|2025-05-01
+Galaxy S23U|samsung|samsung|SM-S918B|dm3q|dm3qxeea|qcom|kalama|samsung/dm3qxeea/dm3q:15/BP1A.250505.005.A2/S918BXXS9DYE2:user/release-keys|BP1A.250505.005.A2|S918BXXS9DYE2|15|35|2025-05-01
+Xiaomi 15|Xiaomi|Xiaomi|24129PN74G|dada|dada_global|qcom|sun|Xiaomi/dada_global/dada:16/BP4A.260905.003/OS3.0.102.0.WOCMIXM:user/release-keys|BP4A.260905.003|OS3.0.102.0.WOCMIXM|16|36|2026-09-01
+Xiaomi 14|Xiaomi|Xiaomi|23127PN0CG|houji|houji_global|qcom|kalama|Xiaomi/houji_global/houji:15/BP1A.250505.003/OS2.0.214.0.VNCMIXM:user/release-keys|BP1A.250505.003|OS2.0.214.0.VNCMIXM|15|35|2025-05-01
+OnePlus 13|OnePlus|OnePlus|CPH2655|OP5D0DL1|CPH2655EE|qcom|sun|OnePlus/CPH2655EE/OP5D0DL1:16/BP4A.260905.001/V.2f9c8b:user/release-keys|BP4A.260905.001|V.2f9c8b|16|36|2026-09-05
+OnePlus 13R|OnePlus|OnePlus|CPH2645|OP5CF9L1|CPH2645EEA|qcom|kalama|OnePlus/CPH2645EEA/OP5CF9L1:15/BP1A.250405.001/V.1c7e4a:user/release-keys|BP1A.250405.001|V.1c7e4a|15|35|2025-04-05
+OnePlus 12|OnePlus|OnePlus|CPH2581|OP5959L1|CPH2581EE|qcom|kalama|OnePlus/CPH2581EE/OP5959L1:15/BP1A.250405.001/R.2e41d9:user/release-keys|BP1A.250405.001|R.2e41d9|15|35|2025-04-05
+Xperia 1 VI|Sony|Sony|XQ-EC54|XQ-EC54|XQ-EC54|qcom|kalama|Sony/XQ-EC54/XQ-EC54:15/69.2.A.2.214/069002A002021401234567890:user/release-keys|69.2.A.2.214|069002A002021401234567890|15|35|2025-09-01
+Nothing 3a Pro|Nothing|Nothing|A059P|Asteroids|Asteroids|qcom|volcano|Nothing/Asteroids/Asteroids:15/BP1A.250505.005.A2/2510142110:user/release-keys|BP1A.250505.005.A2|2510142110|15|35|2025-05-01
+Nothing 2a|Nothing|Nothing|A142|Aerodactyl|Aerodactyl|mt6886|mt6886|Nothing/Aerodactyl/Aerodactyl:15/BP1A.250505.005.A2/2511082038:user/release-keys|BP1A.250505.005.A2|2511082038|15|35|2025-05-01
+Moto Razr 60 Ultra|motorola|motorola|XT2551-6|orion|orion_g|qcom|sun|motorola/orion_g/orion:15/V2VL35.42-118-3/25101809:user/release-keys|V2VL35.42-118-3|25101809|15|35|2025-10-05
+Pixel 7|Google|google|Pixel 7|panther|panther|gs201|panther|google/panther/panther:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel 7 Pro|Google|google|Pixel 7 Pro|cheetah|cheetah|gs201|cheetah|google/cheetah/cheetah:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel Tablet|Google|google|Pixel Tablet|tangorpro|tangorpro|gs201|tangorpro|google/tangorpro/tangorpro:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel Fold|Google|google|Pixel Fold|felix|felix|gs201|felix|google/felix/felix:15/BP1A.250505.005/13277524:user/release-keys|BP1A.250505.005|13277524|15|35|2025-05-05
+Pixel 6|Google|google|Pixel 6|oriole|oriole|gs101|oriole|google/oriole/oriole:15/BP1A.250405.007/13165018:user/release-keys|BP1A.250405.007|13165018|15|35|2025-04-05
+Pixel 6a|Google|google|Pixel 6a|bluejay|bluejay|gs101|bluejay|google/bluejay/bluejay:15/BP1A.250405.007/13165018:user/release-keys|BP1A.250405.007|13165018|15|35|2025-04-05
+Pixel 6 Pro|Google|google|Pixel 6 Pro|raven|raven|gs101|raven|google/raven/raven:15/BP1A.250405.007/13165018:user/release-keys|BP1A.250405.007|13165018|15|35|2025-04-05
+Galaxy S23|samsung|samsung|SM-S911B|dm1q|dm1qxxx|qcom|kalama|samsung/dm1qxxx/dm1q:15/BP1A.250505.005.A2/S911BXXS8DYE1:user/release-keys|BP1A.250505.005.A2|S911BXXS8DYE1|15|35|2025-05-01
+Galaxy S23+|samsung|samsung|SM-S916B|dm2q|dm2qxxx|qcom|kalama|samsung/dm2qxxx/dm2q:15/BP1A.250505.005.A2/S916BXXS8DYE1:user/release-keys|BP1A.250505.005.A2|S916BXXS8DYE1|15|35|2025-05-01
+Galaxy S23 FE|samsung|samsung|SM-S711B|essi|r11sxxx|universal9925|s5e9925|samsung/r11sxxx/essi:15/BP1A.250405.007/S711BXXS6DYD1:user/release-keys|BP1A.250405.007|S711BXXS6DYD1|15|35|2025-04-01
+Galaxy Z Fold5 (US)|samsung|samsung|SM-F946U|q5q|q5qsqw|qcom|kalama|samsung/q5qsqw/q5q:15/BP1A.250505.005.A2/F946USQS6EYE4:user/release-keys|BP1A.250505.005.A2|F946USQS6EYE4|15|35|2025-05-01
+Galaxy Z Flip5 (US)|samsung|samsung|SM-F731U|b5q|b5qsqw|qcom|kalama|samsung/b5qsqw/b5q:15/BP1A.250505.005.A2/F731USQS6EYE3:user/release-keys|BP1A.250505.005.A2|F731USQS6EYE3|15|35|2025-05-01
+Galaxy Tab S9 Ultra|samsung|samsung|SM-X916B|gts9u|gts9uxxx|qcom|kalama|samsung/gts9uxxx/gts9u:15/BP1A.250405.007/X916BXXS5CYD1:user/release-keys|BP1A.250405.007|X916BXXS5CYD1|15|35|2025-04-01
+Galaxy Tab S9+ (US)|samsung|samsung|SM-X818U|gts9p|gts9psqw|qcom|kalama|samsung/gts9psqw/gts9p:15/BP1A.250405.007/X818USQS5CYD1:user/release-keys|BP1A.250405.007|X818USQS5CYD1|15|35|2025-04-01
+Galaxy Tab S9 FE+|samsung|samsung|SM-X616B|gts9fep|gts9fepxx|erd8835|s5e8835|samsung/gts9fepxx/gts9fep:15/BP1A.250405.007/X616BXXS6CYD2:user/release-keys|BP1A.250405.007|X616BXXS6CYD2|15|35|2025-04-01
+Galaxy A54|samsung|samsung|SM-A546B|a54x|a54xnaxx|erd8835|s5e8835|samsung/a54xnaxx/a54x:15/BP1A.250405.007/A546BXXSCDYD1:user/release-keys|BP1A.250405.007|A546BXXSCDYD1|15|35|2025-04-01
+Galaxy A35|samsung|samsung|SM-A356E|a35x|a35xjvxx|erd8835|s5e8835|samsung/a35xjvxx/a35x:15/BP1A.250405.007/A356EXXS4BYD4:user/release-keys|BP1A.250405.007|A356EXXS4BYD4|15|35|2025-04-01
+Galaxy A25|samsung|samsung|SM-A256E|essi|a25xdxx|universal8825|s5e8825|samsung/a25xdxx/essi:15/BP1A.250305.019/A256EXXS6BYC4:user/release-keys|BP1A.250305.019|A256EXXS6BYC4|15|35|2025-03-01
+Galaxy A15|samsung|samsung|SM-A155F|a15|a15nsxx|mt6789|a15|samsung/a15nsxx/a15:15/BP1A.250305.019/A155FXXS5CYC4:user/release-keys|BP1A.250305.019|A155FXXS5CYC4|15|35|2025-03-01
+Galaxy M54|samsung|samsung|SM-M546B|m54x|m54xxx|erd8835|s5e8835|samsung/m54xxx/m54x:14/AP2A.240805.005/M546BXXS7CXH1:user/release-keys|AP2A.240805.005|M546BXXS7CXH1|14|34|2024-08-01
+Galaxy M34|samsung|samsung|SM-M346B|essi|m34xnsxx|universal8825|s5e8825|samsung/m34xnsxx/essi:14/AP2A.240805.005/M346BXXS6CXH1:user/release-keys|AP2A.240805.005|M346BXXS6CXH1|14|34|2024-08-01
+Galaxy A24|samsung|samsung|SM-A245F|a24|a24nsxx|mt6789|a24|samsung/a24nsxx/a24:14/AP2A.240805.005/A245FXXS6CXH1:user/release-keys|AP2A.240805.005|A245FXXS6CXH1|14|34|2024-08-01
+Galaxy S21|samsung|samsung|SM-G991B|essi|o1sxxx|universal2100_r|exynos2100|samsung/o1sxxx/essi:15/AP4A.250205.002/G991BXXSEGXB2:user/release-keys|AP4A.250205.002|G991BXXSEGXB2|15|35|2025-02-01
+Galaxy S21 Ultra|samsung|samsung|SM-G998B|essi|p3sxxx|universal2100_r|exynos2100|samsung/p3sxxx/essi:15/AP4A.250205.002/G998BXXSEGXB2:user/release-keys|AP4A.250205.002|G998BXXSEGXB2|15|35|2025-02-01
+Galaxy S21 FE|samsung|samsung|SM-G990E|essi|r9sxxx|universal2100_r|exynos2100|samsung/r9sxxx/essi:15/AP4A.250205.002/G990EXXSCGXB2:user/release-keys|AP4A.250205.002|G990EXXSCGXB2|15|35|2025-02-01
+Xiaomi 13 Ultra|Xiaomi|Xiaomi|2304FPN6DG|ishtar|ishtar_global|qcom|kalama|Xiaomi/ishtar_global/ishtar:15/BP1A.250405.003/OS2.0.106.0.VMAMIXM:user/release-keys|BP1A.250405.003|OS2.0.106.0.VMAMIXM|15|35|2025-04-01
+Xiaomi 13 Pro|Xiaomi|Xiaomi|2210132G|nuwa|nuwa_global|qcom|kalama|Xiaomi/nuwa_global/nuwa:15/BP1A.250405.003/OS2.0.105.0.VMBMIXM:user/release-keys|BP1A.250405.003|OS2.0.105.0.VMBMIXM|15|35|2025-04-01
+Xiaomi 13|Xiaomi|Xiaomi|2211133G|fuxi|fuxi_global|qcom|kalama|Xiaomi/fuxi_global/fuxi:15/BP1A.250405.003/OS2.0.104.0.VMCMIXM:user/release-keys|BP1A.250405.003|OS2.0.104.0.VMCMIXM|15|35|2025-04-01
+Xiaomi 13T Pro|Xiaomi|Xiaomi|23078PND5G|corot|corot_eea|common|mgvi_64_armv82|Xiaomi/corot_eea/corot:15/BP1A.250305.019/OS2.0.103.0.VMLEUXM:user/release-keys|BP1A.250305.019|OS2.0.103.0.VMLEUXM|15|35|2025-03-01
+Xiaomi 12 Pro|Xiaomi|Xiaomi|2201122G|miproduct|zeus_global|taro|taro|Xiaomi/zeus_global/miproduct:14/AP2A.240805.005/OS1.0.12.0.ULBMIXM:user/release-keys|AP2A.240805.005|OS1.0.12.0.ULBMIXM|14|34|2024-08-01
+Xiaomi 12|Xiaomi|Xiaomi|2201123G|cupid|cupid_global|taro|taro|Xiaomi/cupid_global/cupid:14/AP2A.240805.005/OS1.0.10.0.ULCMIXM:user/release-keys|AP2A.240805.005|OS1.0.10.0.ULCMIXM|14|34|2024-08-01
+Xiaomi Pad 6|Xiaomi|Xiaomi|23043RP34G|pipa|pipa_eea|kona|pipa|Xiaomi/pipa_eea/pipa:14/AP2A.240805.005/OS1.0.14.0.UMZEUXM:user/release-keys|AP2A.240805.005|OS1.0.14.0.UMZEUXM|14|34|2024-08-01
+OnePlus 11|OnePlus|OnePlus|CPH2449|OP594DL1|CPH2449EEA|qcom|kalama|OnePlus/CPH2449EEA/OP594DL1:15/BP1A.250305.001/T.R4T3.28f4d91-3efd-65edb:user/release-keys|BP1A.250305.001|T.R4T3.28f4d91-3efd-65edb|15|35|2025-03-05
+OnePlus 10T|OnePlus|OnePlus|CPH2415|OP5552L1|CPH2415EEA|taro|taro|OnePlus/CPH2415EEA/OP5552L1:14/AP2A.240805.005/S.18bf5d4_1ec1c_2:user/release-keys|AP2A.240805.005|S.18bf5d4_1ec1c_2|14|34|2024-08-05
+Zenfone 10|asus|asus|ASUS_AI2302|ASUS_AI2302|WW_AI2302|qcom|kalama|asus/WW_AI2302/ASUS_AI2302:15/BP1A.250305.001/35.0204.0404.58:user/release-keys|BP1A.250305.001|35.0204.0404.58|15|35|2025-03-05
+Zenfone 9|asus|asus|ASUS_AI2202|ASUS_AI2202|WW_AI2202|taro|taro|asus/WW_AI2202/ASUS_AI2202:14/AP2A.240805.005/34.0304.2004.172:user/release-keys|AP2A.240805.005|34.0304.2004.172|14|34|2024-08-05
+ROG Phone 6D Ultimate|asus|asus|ASUS_AI2203_D|ASUS_AI2203|WW_AI2203|common|mgvi_64_armv82|asus/WW_AI2203/ASUS_AI2203:14/AP2A.240605.024/34.0404.1203.81:user/release-keys|AP2A.240605.024|34.0404.1203.81|14|34|2024-06-05
+CMF Phone 1|Nothing|Nothing|A015|Tetris|Tetris|common|mgvi_64_64only_ww_armv82|Nothing/Tetris/Tetris:15/BP1A.250405.007/2504161805:user/release-keys|BP1A.250405.007|2504161805|15|35|2025-04-01
+Fairphone 5|Fairphone|Fairphone|FP5|FP5|FP5|lahaina|FP5|Fairphone/FP5/FP5:15/BP1A.250405.002/TT5H:user/release-keys|BP1A.250405.002|TT5H|15|35|2025-04-05
+Fairphone 4|Fairphone|Fairphone|FP4|FP4|FP4eea|lito|FP4|Fairphone/FP4eea/FP4:14/AP2A.240805.005/TP3H:user/release-keys|AP2A.240805.005|TP3H|14|34|2024-08-05
+Moto g14|motorola|motorola|cancun|cancun|cancun_g|UMS9230T|cancun|motorola/cancun_g/cancun:14/ULB34.78-41-4/08142101:user/release-keys|ULB34.78-41-4|08142101|14|34|2024-08-05

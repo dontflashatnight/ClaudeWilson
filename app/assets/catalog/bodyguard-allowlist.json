@@ -2,9 +2,9 @@
   "schema_version": 1,
   "targets": {
     "chatgpt": {
-      "version_code": 2630015,
-      "version_name": "1.2026.300",
-      "signal_count": 171,
+      "version_code": 2634921,
+      "version_name": "1.2026.349",
+      "signal_count": 250,
       "signals": [
         [
           "meta:country",
@@ -112,13 +112,13 @@
           "api:LocaleManager.setApplicationLocales",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:BluetoothAdapter.closeProfileProxy",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:BluetoothAdapter.getBondedDevices",
@@ -129,20 +129,20 @@
         [
           "api:BluetoothAdapter.getProfileProxy",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "BleHooks.java"
         ],
         [
           "api:BluetoothDevice.getAddress",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "BleHooks.java"
         ],
         [
           "api:BluetoothDevice.getBluetoothClass",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:BluetoothDevice.getName",
@@ -202,13 +202,19 @@
           "api:SensorManager.getOrientation",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:SensorManager.getRotationMatrixFromVector",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:SensorManager.getSensorList",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "SensorHooks.java / PersonaSynth.java"
         ],
         [
           "api:SensorManager.registerListener",
@@ -220,7 +226,7 @@
           "api:SensorManager.remapCoordinateSystem",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:SensorManager.unregisterListener",
@@ -271,12 +277,6 @@
           "LocationHooks.java"
         ],
         [
-          "api:MediaDrm.getPropertyByteArray",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java / PersonaSynth.java"
-        ],
-        [
           "api:ConnectivityManager.getActiveNetwork",
           "TRIPWIRE_API",
           "EXEMPT",
@@ -313,6 +313,12 @@
           "NetworkHooks.java"
         ],
         [
+          "api:LinkProperties.getDomains",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
           "api:LinkProperties.getHttpProxy",
           "TRIPWIRE_API",
           "HOOKED",
@@ -332,6 +338,18 @@
         ],
         [
           "api:LinkProperties.getRoutes",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:Network.bindSocket",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:Network.openConnection",
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
@@ -357,8 +375,8 @@
         [
           "api:WifiInfo.getSSID",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "WifiHooks.java"
         ],
         [
           "api:WifiManager.getConnectionInfo",
@@ -370,7 +388,7 @@
           "api:WifiManager.setWifiEnabled",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:Build$VERSION.CODENAME",
@@ -430,13 +448,13 @@
           "api:Build.CPU_ABI",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:Build.CPU_ABI2",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:Build.DEVICE",
@@ -580,7 +598,7 @@
           "api:LocaleList.setDefault",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:LocaleList.size",
@@ -599,6 +617,18 @@
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
+        ],
+        [
+          "api:ParcelFileDescriptor.getFd",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
+          "api:SystemProperties.get",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
         ],
         [
           "api:Settings$Global.getInt",
@@ -631,22 +661,40 @@
           "IGNORED_NOISE"
         ],
         [
+          "api:KeyGenParameterSpec$Builder.setAttestationChallenge",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
+        ],
+        [
+          "api:KeyGenParameterSpec$Builder.setIsStrongBoxBacked",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / Attest.java"
+        ],
+        [
+          "api:KeyInfo.getSecurityLevel",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
+        ],
+        [
+          "api:KeyInfo.isInsideSecureHardware",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
+        ],
+        [
           "api:Os.getenv",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "RootArtifactHooks.java"
         ],
         [
           "api:Os.stat",
           "TRIPWIRE_API",
           "HOOKED",
           "RootArtifactHooks.java"
-        ],
-        [
-          "api:Os.uname",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
         ],
         [
           "api:SubscriptionManager.getDefaultDataSubscriptionId",
@@ -658,13 +706,13 @@
           "api:SubscriptionManager.getDefaultSmsSubscriptionId",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:SubscriptionManager.isValidSubscriptionId",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.createForSubscriptionId",
@@ -676,13 +724,13 @@
           "api:TelephonyManager.getCallState",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.getDataNetworkType",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.getNetworkCountryIso",
@@ -706,7 +754,7 @@
           "api:TelephonyManager.getNetworkType",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.getPhoneType",
@@ -772,10 +820,16 @@
           "api:TelephonyManager.isRttSupported",
           "TRIPWIRE_API",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.isSmsCapable",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.isVoiceCapable",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
@@ -793,7 +847,61 @@
           "IGNORED_NOISE"
         ],
         [
+          "api:InputMethodManager.getEnabledInputMethodList",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:InputMethodManager.getEnabledInputMethodSubtypeList",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:DatagramSocket.receive",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:DatagramSocket.send",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:ProxySelector.getDefault",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:ProxySelector.select",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "native:__system_property_find",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
           "native:__system_property_get",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "native:__system_property_read",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / SystemPropertiesHooks.java"
+        ],
+        [
+          "native:__system_property_read_callback",
           "TRIPWIRE_API",
           "HOOKED",
           "cwpersona.c / NativeHooks.java"
@@ -819,8 +927,14 @@
         [
           "native:fstatat",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
+          "native:getsockopt",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
         ],
         [
           "native:lstat",
@@ -861,8 +975,8 @@
         [
           "native:uname",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
         ],
         [
           "path:/proc/cpuinfo",
@@ -937,16 +1051,40 @@
           "RootArtifactHooks.java / RootArtifactPolicy.java"
         ],
         [
+          "prop:ro.boot.flash.locked",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.boot.vbmeta.device_state",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.boot.verifiedbootstate",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
           "prop:ro.build.backported_fixes.alias_bitset.long_list",
           "SYS_PROP",
           "EXEMPT",
-          "Audited"
+          "IGNORED_NOISE"
         ],
         [
           "prop:ro.build.date.utc",
           "SYS_PROP",
-          "EXEMPT",
-          "Audited"
+          "HOOKED",
+          "SystemPropertiesHooks.java / BuildHooks.java"
+        ],
+        [
+          "prop:ro.build.version.codename",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
         ],
         [
           "prop:ro.build.version.sdk",
@@ -958,7 +1096,331 @@
           "prop:ro.vendor.api_level",
           "SYS_PROP",
           "EXEMPT",
-          "DEAD_BOUNDARY"
+          "IGNORED_NOISE"
+        ],
+        [
+          "host:chatgpt.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI 1P ChatGPT API"
+        ],
+        [
+          "host:chat.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI 1P Short Domain"
+        ],
+        [
+          "host:openai.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI 1P API / OAuth"
+        ],
+        [
+          "host:openai.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI 1P Auth API"
+        ],
+        [
+          "host:oaistatic.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI 1P Static CDN"
+        ],
+        [
+          "host:oaiusercontent.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI 1P User Assets"
+        ],
+        [
+          "host:auth0.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OpenAI Auth0 SSO"
+        ],
+        [
+          "host:statsig.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Statsig SDK"
+        ],
+        [
+          "host:statsigapi.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Statsig Feature API"
+        ],
+        [
+          "host:featureassets.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Statsig Config CDN"
+        ],
+        [
+          "host:prodregistryv2.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Statsig Event Registry"
+        ],
+        [
+          "host:hcaptcha.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "hCaptcha Challenge"
+        ],
+        [
+          "host:arkoselabs.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Arkose Challenge"
+        ],
+        [
+          "host:bitdrift.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Bitdrift Telemetry SDK"
+        ],
+        [
+          "host:revenuecat.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "RevenueCat Billing"
+        ],
+        [
+          "host:revenue.cat",
+          "EGRESS_HOST",
+          "HOOKED",
+          "RevenueCat API"
+        ],
+        [
+          "host:rev.cat",
+          "EGRESS_HOST",
+          "HOOKED",
+          "RevenueCat Shortlink"
+        ],
+        [
+          "host:rc-backup.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "RevenueCat Failover"
+        ],
+        [
+          "host:8-lives-cat.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "RevenueCat Backup API"
+        ],
+        [
+          "host:stripecdn.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Stripe CDN"
+        ],
+        [
+          "host:link.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Stripe Link Checkout"
+        ],
+        [
+          "host:withpersona.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Persona Verification"
+        ],
+        [
+          "host:livekit.cloud",
+          "EGRESS_HOST",
+          "HOOKED",
+          "ChatGPT Voice WebRTC"
+        ],
+        [
+          "host:jsdelivr.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "ChatGPT LaTeX KaTeX CDN"
+        ],
+        [
+          "host:unpkg.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "ChatGPT Visualize CDN"
+        ],
+        [
+          "host:mapbox.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "ChatGPT Maps WebView"
+        ],
+        [
+          "host:googlesyndication.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Attribution Ping"
+        ],
+        [
+          "host:plaid.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Audited Billing Connector"
+        ],
+        [
+          "host:googleapis.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google / Firebase / Play API"
+        ],
+        [
+          "host:google.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Sign-In / Play / OAuth"
+        ],
+        [
+          "host:gstatic.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Static / Fonts / reCAPTCHA"
+        ],
+        [
+          "host:googleusercontent.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google User Assets"
+        ],
+        [
+          "host:recaptcha.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google reCAPTCHA Fallback"
+        ],
+        [
+          "host:app-measurement.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Analytics"
+        ],
+        [
+          "host:firebaseio.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Realtime"
+        ],
+        [
+          "host:firebaseapp.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Auth"
+        ],
+        [
+          "host:gvt1.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Play / Cronet Delivery"
+        ],
+        [
+          "host:gvt2.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Play / Cronet Delivery"
+        ],
+        [
+          "host:pki.goog",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Trust Services OCSP"
+        ],
+        [
+          "host:cloudflare.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare Edge / Turnstile"
+        ],
+        [
+          "host:cloudflare-dns.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare DoH Resolver"
+        ],
+        [
+          "host:sentry.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sentry Crash SDK"
+        ],
+        [
+          "host:datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog RUM SDK"
+        ],
+        [
+          "host:datadoghq.eu",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog EU Intake"
+        ],
+        [
+          "host:browser-intake-us5-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog US5 Intake"
+        ],
+        [
+          "host:browser-intake-us3-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog US3 Intake"
+        ],
+        [
+          "host:browser-intake-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog Browser Intake"
+        ],
+        [
+          "host:pool.ntp.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog Kronos NTP Sync"
+        ],
+        [
+          "host:segment.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Segment Analytics SDK"
+        ],
+        [
+          "host:segment.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Segment CDN Settings"
+        ],
+        [
+          "host:stripe.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Stripe Billing SDK"
+        ],
+        [
+          "host:blob.core.windows.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Azure Blob Attachment Storage"
+        ],
+        [
+          "host:cookielaw.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OneTrust Privacy WebView"
+        ],
+        [
+          "host:onetrust.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OneTrust Privacy Consent"
         ],
         [
           "api:TelephonyManager.getImei",
@@ -1031,13 +1493,25 @@
           "DYNAMIC_CODE",
           "TRIPWIRE",
           "BodyguardHooks"
+        ],
+        [
+          "udp:grease_quic_blocked",
+          "EGRESS_HOST",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "loopback:port_scan",
+          "EGRESS_HOST",
+          "TRIPWIRE",
+          "BodyguardHooks"
         ]
       ]
     },
     "claude": {
-      "version_code": 26121119,
-      "version_name": "1.261211.19",
-      "signal_count": 225,
+      "version_code": 26122419,
+      "version_name": "1.261224.19",
+      "signal_count": 224,
       "signals": [
         [
           "meta:country",
@@ -1136,85 +1610,13 @@
           "IdentityHooks.java"
         ],
         [
-          "api:BluetoothAdapter.isEnabled",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isLe2MPhySupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isLeAudioBroadcastSourceSupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isLeAudioSupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isLeCodedPhySupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isLeExtendedAdvertisingSupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isLePeriodicAdvertisingSupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isMultipleAdvertisementSupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:BluetoothAdapter.isOffloadedFilteringSupported",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
           "api:BluetoothAdapter.isOffloadedScanBatchingSupported",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
         ],
         [
-          "api:InstallSourceInfo.getInitiatingPackageName",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java"
-        ],
-        [
-          "api:InstallSourceInfo.getInitiatingPackageSigningInfo",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
           "api:InstallSourceInfo.getInstallingPackageName",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java"
-        ],
-        [
-          "api:InstallSourceInfo.getPackageSource",
           "TRIPWIRE_API",
           "HOOKED",
           "IdentityHooks.java"
@@ -1262,7 +1664,19 @@
           "IdentityHooks.java"
         ],
         [
+          "api:SensorManager.getAngleChange",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
           "api:SensorManager.getDefaultSensor",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:SensorManager.getRotationMatrixFromVector",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
@@ -1270,8 +1684,8 @@
         [
           "api:SensorManager.getSensorList",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
+          "HOOKED",
+          "SensorHooks.java / PersonaSynth.java"
         ],
         [
           "api:SensorManager.registerListener",
@@ -1284,18 +1698,6 @@
           "TRIPWIRE_API",
           "HOOKED",
           "SensorHooks.java"
-        ],
-        [
-          "api:UsbManager.getAccessoryList",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java"
-        ],
-        [
-          "api:UsbManager.getDeviceList",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java"
         ],
         [
           "api:Location.getLatitude",
@@ -1332,18 +1734,6 @@
           "TRIPWIRE_API",
           "HOOKED",
           "LocationHooks.java"
-        ],
-        [
-          "api:MediaDrm.getConnectedHdcpLevel",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java"
-        ],
-        [
-          "api:MediaDrm.getMaxHdcpLevel",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java"
         ],
         [
           "api:MediaDrm.getPropertyByteArray",
@@ -1388,40 +1778,22 @@
           "IGNORED_NOISE"
         ],
         [
-          "api:LinkProperties.getDnsServers",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "NetworkHooks.java"
-        ],
-        [
           "api:LinkProperties.getHttpProxy",
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
         ],
         [
-          "api:LinkProperties.getInterfaceName",
+          "api:Network.bindSocket",
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
         ],
         [
-          "api:LinkProperties.getLinkAddresses",
+          "api:Network.openConnection",
           "TRIPWIRE_API",
           "HOOKED",
           "NetworkHooks.java"
-        ],
-        [
-          "api:LinkProperties.getRoutes",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "NetworkHooks.java"
-        ],
-        [
-          "api:NetworkCapabilities.getTransportInfo",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java"
         ],
         [
           "api:NetworkCapabilities.hasCapability",
@@ -1436,124 +1808,10 @@
           "NetworkHooks.java"
         ],
         [
-          "api:WifiInfo.getFrequency",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java"
-        ],
-        [
-          "api:WifiInfo.getLinkSpeed",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java"
-        ],
-        [
-          "api:WifiInfo.getRssi",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java"
-        ],
-        [
-          "api:WifiInfo.getWifiStandard",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java"
-        ],
-        [
           "api:WifiManager.createWifiLock",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
-        ],
-        [
-          "api:WifiManager.is5GHzBandSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.is60GHzBandSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.is6GHzBandSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isEasyConnectSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isEnhancedOpenSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isEnhancedPowerReportingSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isP2pSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isPreferredNetworkOffloadSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isStaApConcurrencySupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isTdlsSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isWapiSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isWifiEnabled",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java"
-        ],
-        [
-          "api:WifiManager.isWifiStandardSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isWpa3SaeSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:WifiManager.isWpa3SuiteBSupported",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "WifiHooks.java / PersonaSynth.java"
         ],
         [
           "api:Build$VERSION.CODENAME",
@@ -1566,18 +1824,6 @@
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java"
-        ],
-        [
-          "api:Build$VERSION.MEDIA_PERFORMANCE_CLASS",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:Build$VERSION.PREVIEW_SDK_INT",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
         ],
         [
           "api:Build$VERSION.RELEASE",
@@ -1664,22 +1910,10 @@
           "BuildHooks.java"
         ],
         [
-          "api:Build.ODM_SKU",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "BuildHooks.java / SystemPropertiesHooks.java"
-        ],
-        [
           "api:Build.PRODUCT",
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java"
-        ],
-        [
-          "api:Build.SKU",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "BuildHooks.java / PersonaSynth.java"
         ],
         [
           "api:Build.SOC_MANUFACTURER",
@@ -1692,18 +1926,6 @@
           "TRIPWIRE_API",
           "HOOKED",
           "BuildHooks.java / PersonaSynth.java"
-        ],
-        [
-          "api:Build.STRONGBOX_MANUFACTURER",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
-        ],
-        [
-          "api:Build.STRONGBOX_MODEL",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
         ],
         [
           "api:Build.SUPPORTED_64_BIT_ABIS",
@@ -1820,6 +2042,18 @@
           "IGNORED_NOISE"
         ],
         [
+          "api:ParcelFileDescriptor.fromSocket",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
+          "api:ParcelFileDescriptor.getFd",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
           "api:Settings$Global.getInt",
           "SETTINGS_KEY",
           "HOOKED",
@@ -1856,49 +2090,49 @@
           "IGNORED_NOISE"
         ],
         [
-          "api:Settings$System.getString",
-          "SETTINGS_KEY",
+          "api:Reader.getName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:SEService.getReaders",
+          "TRIPWIRE_API",
           "HOOKED",
           "IdentityHooks.java"
         ],
         [
           "api:KeyGenParameterSpec$Builder.setAttestationChallenge",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Attest.java"
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
         ],
         [
           "api:KeyGenParameterSpec$Builder.setDevicePropertiesAttestationIncluded",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
         ],
         [
           "api:KeyGenParameterSpec$Builder.setIsStrongBoxBacked",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "Attest.java"
+          "HOOKED",
+          "TrickyStoreSync.java / Attest.java"
         ],
         [
           "api:KeyInfo.getSecurityLevel",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
         ],
         [
           "api:KeyInfo.isInsideSecureHardware",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
         ],
         [
           "api:Os.access",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "RootArtifactHooks.java"
-        ],
-        [
-          "api:Os.lstat",
           "TRIPWIRE_API",
           "HOOKED",
           "RootArtifactHooks.java"
@@ -1910,16 +2144,10 @@
           "RootArtifactHooks.java"
         ],
         [
-          "api:Os.stat",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "RootArtifactHooks.java"
-        ],
-        [
           "api:Os.uname",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
+          "HOOKED",
+          "RootArtifactHooks.java / RootArtifactPolicy.java"
         ],
         [
           "api:SubscriptionManager.getDefaultDataSubscriptionId",
@@ -1940,28 +2168,22 @@
           "IGNORED_NOISE"
         ],
         [
-          "api:TelephonyManager.getActiveModemCount",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
           "api:TelephonyManager.getCardIdForDefaultEuicc",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
         ],
         [
-          "api:TelephonyManager.getDataState",
+          "api:TelephonyManager.getDataNetworkType",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
         ],
         [
-          "api:TelephonyManager.getMmsUserAgent",
+          "api:TelephonyManager.getManufacturerCode",
           "TRIPWIRE_API",
           "HOOKED",
-          "TelephonyHooks.java / PersonaSynth.java"
+          "TelephonyHooks.java"
         ],
         [
           "api:TelephonyManager.getNetworkCountryIso",
@@ -1982,19 +2204,7 @@
           "TelephonyHooks.java"
         ],
         [
-          "api:TelephonyManager.getPhoneCount",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
           "api:TelephonyManager.getPhoneType",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:TelephonyManager.getSignalStrength",
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
@@ -2036,28 +2246,10 @@
           "TelephonyHooks.java"
         ],
         [
-          "api:TelephonyManager.getSupportedModemCount",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
           "api:TelephonyManager.getTypeAllocationCode",
           "TRIPWIRE_API",
           "HOOKED",
           "TelephonyHooks.java"
-        ],
-        [
-          "api:TelephonyManager.hasIccCard",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "TelephonyHooks.java"
-        ],
-        [
-          "api:TelephonyManager.isDataCapable",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.isDataEnabled",
@@ -2066,28 +2258,10 @@
           "IGNORED_NOISE"
         ],
         [
-          "api:TelephonyManager.isDataRoamingEnabled",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "TelephonyHooks.java"
-        ],
-        [
           "api:TelephonyManager.isNetworkRoaming",
           "TRIPWIRE_API",
           "HOOKED",
           "TelephonyHooks.java / SystemBuild.java"
-        ],
-        [
-          "api:TelephonyManager.isSmsCapable",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
-        ],
-        [
-          "api:TelephonyManager.isVoiceCapable",
-          "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
         ],
         [
           "api:TelephonyManager.registerTelephonyCallback",
@@ -2100,12 +2274,6 @@
           "TRIPWIRE_API",
           "EXEMPT",
           "IGNORED_NOISE"
-        ],
-        [
-          "api:InputMethodInfo.getServiceInfo",
-          "TRIPWIRE_API",
-          "HOOKED",
-          "IdentityHooks.java / PersonaSynth.java"
         ],
         [
           "api:InputMethodManager.getCurrentInputMethodSubtype",
@@ -2126,10 +2294,34 @@
           "IdentityHooks.java / PersonaSynth.java"
         ],
         [
-          "api:TextServicesManager.isSpellCheckerEnabled",
+          "api:RustSystem.adapter",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "api:RustSystem.socket",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
+          "api:DatagramSocket.connect",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:DatagramSocket.receive",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:DatagramSocket.send",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
         ],
         [
           "api:NetworkInterface.getByName",
@@ -2156,6 +2348,18 @@
           "NetworkHooks.java"
         ],
         [
+          "api:ProxySelector.getDefault",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:ProxySelector.select",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
           "native:__system_property_get",
           "TRIPWIRE_API",
           "HOOKED",
@@ -2174,10 +2378,10 @@
           "cwpersona.c / NativeHooks.java"
         ],
         [
-          "native:fopen",
+          "native:getsockopt",
           "TRIPWIRE_API",
           "HOOKED",
-          "cwpersona.c / NativeHooks.java"
+          "cwpersona.c"
         ],
         [
           "native:lstat",
@@ -2212,8 +2416,8 @@
         [
           "native:uname",
           "TRIPWIRE_API",
-          "EXEMPT",
-          "IGNORED_NOISE"
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
         ],
         [
           "path:/proc/cpuinfo",
@@ -2272,8 +2476,8 @@
         [
           "path:/sys/devices/system/cpu/cpu",
           "SENSITIVE_PATH",
-          "EXEMPT",
-          "DEAD_BOUNDARY"
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
         ],
         [
           "path:/system/bin/su",
@@ -2290,8 +2494,8 @@
         [
           "prop:ro.build.changelist",
           "SYS_PROP",
-          "EXEMPT",
-          "IGNORED_NOISE"
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
         ],
         [
           "prop:ro.build.version.sdk",
@@ -2302,8 +2506,8 @@
         [
           "prop:ro.hardware.chipname",
           "SYS_PROP",
-          "EXEMPT",
-          "IGNORED_NOISE"
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
         ],
         [
           "prop:ro.product.manufacturer",
@@ -2312,10 +2516,262 @@
           "SystemPropertiesHooks.java / cwpersona.c"
         ],
         [
+          "prop:ro.soc.manufacturer",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.soc.model",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
           "prop:ro.vendor.api_level",
           "SYS_PROP",
           "EXEMPT",
-          "DEAD_BOUNDARY"
+          "IGNORED_NOISE"
+        ],
+        [
+          "host:claude.ai",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P Web / API"
+        ],
+        [
+          "host:claude.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P Privacy / Docs"
+        ],
+        [
+          "host:anthropic.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P API / Telemetry"
+        ],
+        [
+          "host:claudeusercontent.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P User Assets"
+        ],
+        [
+          "host:ant.dev",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic Service Host"
+        ],
+        [
+          "host:siftscience.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sift Anti-Fraud SDK"
+        ],
+        [
+          "host:sift.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sift Anti-Fraud SDK"
+        ],
+        [
+          "host:growthbook.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "GrowthBook Feature Flags"
+        ],
+        [
+          "host:cloudflareinsights.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare RUM"
+        ],
+        [
+          "host:jsdelivr.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Claude Artifacts CDN"
+        ],
+        [
+          "host:sheetjs.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Claude XLSX Renderer CDN"
+        ],
+        [
+          "host:intercom.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Support Widget"
+        ],
+        [
+          "host:intercomcdn.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Support Assets"
+        ],
+        [
+          "host:plaid.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Audited Billing Connector"
+        ],
+        [
+          "host:googleapis.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google / Firebase / Play API"
+        ],
+        [
+          "host:google.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Sign-In / Play / OAuth"
+        ],
+        [
+          "host:gstatic.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Static / Fonts / reCAPTCHA"
+        ],
+        [
+          "host:googleusercontent.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google User Assets"
+        ],
+        [
+          "host:recaptcha.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google reCAPTCHA Fallback"
+        ],
+        [
+          "host:app-measurement.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Analytics"
+        ],
+        [
+          "host:firebaseio.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Realtime"
+        ],
+        [
+          "host:firebaseapp.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Auth"
+        ],
+        [
+          "host:gvt1.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Play / Cronet Delivery"
+        ],
+        [
+          "host:gvt2.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Play / Cronet Delivery"
+        ],
+        [
+          "host:pki.goog",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Trust Services OCSP"
+        ],
+        [
+          "host:cloudflare.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare Edge / Turnstile"
+        ],
+        [
+          "host:cloudflare-dns.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare DoH Resolver"
+        ],
+        [
+          "host:sentry.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sentry Crash SDK"
+        ],
+        [
+          "host:datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog RUM SDK"
+        ],
+        [
+          "host:datadoghq.eu",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog EU Intake"
+        ],
+        [
+          "host:browser-intake-us5-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog US5 Intake"
+        ],
+        [
+          "host:browser-intake-us3-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog US3 Intake"
+        ],
+        [
+          "host:browser-intake-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog Browser Intake"
+        ],
+        [
+          "host:pool.ntp.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog Kronos NTP Sync"
+        ],
+        [
+          "host:segment.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Segment Analytics SDK"
+        ],
+        [
+          "host:segment.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Segment CDN Settings"
+        ],
+        [
+          "host:stripe.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Stripe Billing SDK"
+        ],
+        [
+          "host:blob.core.windows.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Azure Blob Attachment Storage"
+        ],
+        [
+          "host:cookielaw.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OneTrust Privacy WebView"
+        ],
+        [
+          "host:onetrust.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OneTrust Privacy Consent"
         ],
         [
           "api:TelephonyManager.getImei",
@@ -2386,6 +2842,1129 @@
         [
           "api:ProcessBuilder.start",
           "DYNAMIC_CODE",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "udp:grease_quic_blocked",
+          "EGRESS_HOST",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "loopback:port_scan",
+          "EGRESS_HOST",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ]
+      ]
+    },
+    "duet": {
+      "version_code": 26122317,
+      "version_name": "1.261223.17",
+      "signal_count": 184,
+      "signals": [
+        [
+          "meta:country",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:locale",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:mcc_mnc",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:tz-offset",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:fingerprint",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:net-type",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:mobile-subtype",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:os-build",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:manufacturer",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:model",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:device",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:product",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:hardware",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:sdk-version",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "meta:application_build",
+          "TELEMETRY_KEY",
+          "HOOKED",
+          "TelephonyHooks / BuildHooks"
+        ],
+        [
+          "api:LocaleManager.getApplicationLocales",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:LocaleManager.getSystemLocales",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:InstallSourceInfo.getInitiatingPackageName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:InstallSourceInfo.getInstallingPackageName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:PackageManager.getApplicationInfo",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:PackageManager.getInstallSourceInfo",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:PackageManager.getInstallerPackageName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:PackageManager.getPackageInfo",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:PackageManager.hasSystemFeature",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:PackageManager.queryIntentActivities",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:SensorManager.getAngleChange",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:SensorManager.getDefaultSensor",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:SensorManager.getRotationMatrixFromVector",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:SensorManager.registerListener",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "SensorHooks.java"
+        ],
+        [
+          "api:SensorManager.unregisterListener",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "SensorHooks.java"
+        ],
+        [
+          "api:Location.getLatitude",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "LocationHooks.java / SystemLocationHooks.java"
+        ],
+        [
+          "api:Location.getLongitude",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "LocationHooks.java / SystemLocationHooks.java"
+        ],
+        [
+          "api:Location.isMock",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "LocationHooks.java"
+        ],
+        [
+          "api:LocationManager.isLocationEnabled",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "LocationHooks.java"
+        ],
+        [
+          "api:MediaDrm.getPropertyString",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:ConnectivityManager.getActiveNetwork",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:ConnectivityManager.getAllNetworks",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:ConnectivityManager.getNetworkCapabilities",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:NetworkCapabilities.hasCapability",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:NetworkCapabilities.hasTransport",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:WifiManager.createWifiLock",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:Build$VERSION.INCREMENTAL",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build$VERSION.RELEASE",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build$VERSION.SDK_INT",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / HookContext.java"
+        ],
+        [
+          "api:Build$VERSION.SDK_INT_FULL",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / HookContext.java"
+        ],
+        [
+          "api:Build$VERSION.SECURITY_PATCH",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.BRAND",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.DEVICE",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.DISPLAY",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.FINGERPRINT",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.HARDWARE",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.ID",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.MANUFACTURER",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.MODEL",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.PRODUCT",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.SOC_MANUFACTURER",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:Build.SOC_MODEL",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:Build.SUPPORTED_ABIS",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:Build.TAGS",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Build.TYPE",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BuildHooks.java"
+        ],
+        [
+          "api:Debug.isDebuggerConnected",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:Debug.waitingForDebugger",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:LocaleList.equals",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.forLanguageTags",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.get",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.getAdjustedDefault",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:LocaleList.getDefault",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java"
+        ],
+        [
+          "api:LocaleList.hashCode",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.isEmpty",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.size",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.toLanguageTags",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:LocaleList.toString",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:ParcelFileDescriptor.getFd",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
+          "api:Settings$Global.getInt",
+          "SETTINGS_KEY",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:Settings$Global.getLong",
+          "SETTINGS_KEY",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:Settings$Global.getString",
+          "SETTINGS_KEY",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:Settings$Secure.getInt",
+          "SETTINGS_KEY",
+          "HOOKED",
+          "LocationHooks.java"
+        ],
+        [
+          "api:Settings$Secure.getString",
+          "SETTINGS_KEY",
+          "HOOKED",
+          "IdentityHooks.java / LocationHooks.java"
+        ],
+        [
+          "api:Settings$System.getInt",
+          "SETTINGS_KEY",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:KeyGenParameterSpec$Builder.setAttestationChallenge",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
+        ],
+        [
+          "api:KeyGenParameterSpec$Builder.setIsStrongBoxBacked",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / Attest.java"
+        ],
+        [
+          "api:KeyInfo.getSecurityLevel",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TrickyStoreSync.java / ClaudeRiskCollector.java"
+        ],
+        [
+          "api:Os.access",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:Os.open",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "RootArtifactHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getNetworkCountryIso",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getNetworkOperatorName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getPhoneType",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.getSimCarrierId",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getSimCarrierIdName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getSimCountryIso",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.getSimOperator",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "TelephonyHooks.java"
+        ],
+        [
+          "api:TelephonyManager.registerTelephonyCallback",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:TelephonyManager.unregisterTelephonyCallback",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "api:InputMethodManager.getCurrentInputMethodSubtype",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:InputMethodManager.getEnabledInputMethodList",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:InputMethodManager.getEnabledInputMethodSubtypeList",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "IdentityHooks.java / PersonaSynth.java"
+        ],
+        [
+          "api:DatagramSocket.connect",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:DatagramSocket.receive",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:DatagramSocket.send",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "BodyguardHooks.java / BodyguardPolicy.java"
+        ],
+        [
+          "api:NetworkInterface.getByName",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:NetworkInterface.getInetAddresses",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:NetworkInterface.getNetworkInterfaces",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:ProxySelector.getDefault",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "api:ProxySelector.select",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "NetworkHooks.java"
+        ],
+        [
+          "native:__system_property_get",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "native:dl_iterate_phdr",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "native:getsockopt",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c"
+        ],
+        [
+          "native:lstat",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "native:open",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "native:ptrace",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "native:stat",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "native:syscall",
+          "TRIPWIRE_API",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "native:uname",
+          "TRIPWIRE_API",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "path:/proc/self/maps",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "path:/proc/self/stat",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "path:/proc/self/statm",
+          "SENSITIVE_PATH",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "path:/proc/self/status",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "cwpersona.c / NativeHooks.java"
+        ],
+        [
+          "path:/proc/version",
+          "SENSITIVE_PATH",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "path:/sbin/su",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "RootArtifactHooks.java / RootArtifactPolicy.java"
+        ],
+        [
+          "path:/su/bin/su",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "RootArtifactHooks.java / RootArtifactPolicy.java"
+        ],
+        [
+          "path:/sys/devices/system/cpu",
+          "SENSITIVE_PATH",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "path:/system/bin/su",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "RootArtifactHooks.java / RootArtifactPolicy.java"
+        ],
+        [
+          "path:/system/xbin/su",
+          "SENSITIVE_PATH",
+          "HOOKED",
+          "RootArtifactHooks.java / RootArtifactPolicy.java"
+        ],
+        [
+          "prop:ro.build.changelist",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.build.version.sdk",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.hardware.chipname",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.product.manufacturer",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.soc.manufacturer",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.soc.model",
+          "SYS_PROP",
+          "HOOKED",
+          "SystemPropertiesHooks.java / cwpersona.c"
+        ],
+        [
+          "prop:ro.vendor.api_level",
+          "SYS_PROP",
+          "EXEMPT",
+          "IGNORED_NOISE"
+        ],
+        [
+          "host:claude.ai",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P Web / API"
+        ],
+        [
+          "host:claude.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P Privacy / Docs"
+        ],
+        [
+          "host:anthropic.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P API / Telemetry"
+        ],
+        [
+          "host:claudeusercontent.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic 1P User Assets"
+        ],
+        [
+          "host:ant.dev",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Anthropic Service Host"
+        ],
+        [
+          "host:siftscience.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sift Anti-Fraud SDK"
+        ],
+        [
+          "host:sift.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sift Anti-Fraud SDK"
+        ],
+        [
+          "host:growthbook.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "GrowthBook Feature Flags"
+        ],
+        [
+          "host:cloudflareinsights.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare RUM"
+        ],
+        [
+          "host:jsdelivr.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Claude Artifacts CDN"
+        ],
+        [
+          "host:sheetjs.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Claude XLSX Renderer CDN"
+        ],
+        [
+          "host:intercom.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Support Widget"
+        ],
+        [
+          "host:intercomcdn.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Support Assets"
+        ],
+        [
+          "host:plaid.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Audited Billing Connector"
+        ],
+        [
+          "host:googleapis.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google / Firebase / Play API"
+        ],
+        [
+          "host:google.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Sign-In / Play / OAuth"
+        ],
+        [
+          "host:gstatic.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Static / Fonts / reCAPTCHA"
+        ],
+        [
+          "host:googleusercontent.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google User Assets"
+        ],
+        [
+          "host:recaptcha.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google reCAPTCHA Fallback"
+        ],
+        [
+          "host:app-measurement.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Analytics"
+        ],
+        [
+          "host:firebaseio.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Realtime"
+        ],
+        [
+          "host:firebaseapp.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Firebase Auth"
+        ],
+        [
+          "host:gvt1.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Play / Cronet Delivery"
+        ],
+        [
+          "host:gvt2.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Play / Cronet Delivery"
+        ],
+        [
+          "host:pki.goog",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Google Trust Services OCSP"
+        ],
+        [
+          "host:cloudflare.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare Edge / Turnstile"
+        ],
+        [
+          "host:cloudflare-dns.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Cloudflare DoH Resolver"
+        ],
+        [
+          "host:sentry.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Sentry Crash SDK"
+        ],
+        [
+          "host:datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog RUM SDK"
+        ],
+        [
+          "host:datadoghq.eu",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog EU Intake"
+        ],
+        [
+          "host:browser-intake-us5-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog US5 Intake"
+        ],
+        [
+          "host:browser-intake-us3-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog US3 Intake"
+        ],
+        [
+          "host:browser-intake-datadoghq.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog Browser Intake"
+        ],
+        [
+          "host:pool.ntp.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Datadog Kronos NTP Sync"
+        ],
+        [
+          "host:segment.io",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Segment Analytics SDK"
+        ],
+        [
+          "host:segment.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Segment CDN Settings"
+        ],
+        [
+          "host:stripe.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Stripe Billing SDK"
+        ],
+        [
+          "host:blob.core.windows.net",
+          "EGRESS_HOST",
+          "HOOKED",
+          "Azure Blob Attachment Storage"
+        ],
+        [
+          "host:cookielaw.org",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OneTrust Privacy WebView"
+        ],
+        [
+          "host:onetrust.com",
+          "EGRESS_HOST",
+          "HOOKED",
+          "OneTrust Privacy Consent"
+        ],
+        [
+          "api:TelephonyManager.getImei",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:TelephonyManager.getMeid",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:TelephonyManager.getDeviceId",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:TelephonyManager.getSubscriberId",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:TelephonyManager.getSimSerialNumber",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:Build.getSerial",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:WifiInfo.getMacAddress",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:BluetoothAdapter.getAddress",
+          "TRIPWIRE_API",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:DexClassLoader.<init>",
+          "DYNAMIC_CODE",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:InMemoryDexClassLoader.<init>",
+          "DYNAMIC_CODE",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:Runtime.exec",
+          "DYNAMIC_CODE",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "api:ProcessBuilder.start",
+          "DYNAMIC_CODE",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "udp:grease_quic_blocked",
+          "EGRESS_HOST",
+          "TRIPWIRE",
+          "BodyguardHooks"
+        ],
+        [
+          "loopback:port_scan",
+          "EGRESS_HOST",
           "TRIPWIRE",
           "BodyguardHooks"
         ]

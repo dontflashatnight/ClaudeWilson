@@ -24,6 +24,19 @@ public final class TargetRegistry {
             Arrays.asList("claude.ai", "anthropic.com"),
             Arrays.asList("claude.ai", "anthropic.com"));
 
+    public static final TargetSpec DUET = new TargetSpec(
+            "duet",
+            "com.anthropic.aibo",
+            "Duet",
+            "market://details?id=com.anthropic.aibo",
+            "(anthropic|claude|aibo|duet)",
+            TargetSpec.SUPPORT_FULL,
+            null,
+            Collections.<String>emptyList(),
+            Collections.<String>emptyList(),
+            Arrays.asList("claude.ai", "anthropic.com"),
+            Arrays.asList("claude.ai", "anthropic.com"));
+
     /**
      * The full local model is now enabled: the analysis' L1 identity reset is a local-data reset
      * (pm clear), and the UI asks for confirmation before it. Server-side account/integrity
@@ -45,13 +58,47 @@ public final class TargetRegistry {
             Arrays.asList("chatgpt.com", "openai.com"));
 
     private static final List<TargetSpec> ALL =
+            Collections.unmodifiableList(Arrays.asList(CLAUDE, DUET, CHATGPT));
+    private static final List<TargetSpec> PRIMARY =
             Collections.unmodifiableList(Arrays.asList(CLAUDE, CHATGPT));
+    private static final List<TargetSpec> CLAUDE_COMPANIONS =
+            Collections.unmodifiableList(Collections.singletonList(DUET));
 
     private TargetRegistry() {
     }
 
     public static List<TargetSpec> all() {
         return ALL;
+    }
+
+    /** Primary UI targets; companion apps share the primary target's persona automatically. */
+    public static List<TargetSpec> primary() {
+        return PRIMARY;
+    }
+
+    /** Companion targets sharing the same vendor/account persona group as {@code spec}. */
+    public static List<TargetSpec> companions(TargetSpec spec) {
+        return spec == CLAUDE ? CLAUDE_COMPANIONS : Collections.<TargetSpec>emptyList();
+    }
+
+    /** Maps a companion target back to its owning primary UI target. */
+    public static TargetSpec primaryOf(TargetSpec spec) {
+        if (spec == null) return CLAUDE;
+        return spec == DUET ? CLAUDE : spec;
+    }
+
+    /**
+     * True when {@code pkgA} and {@code pkgB} are both registered target packages belonging to
+     * the same primary target group (e.g. {@code com.anthropic.claude} and companion
+     * {@code com.anthropic.aibo}), enabling vendor SSO handoff under allowlist visibility hiding.
+     */
+    public static boolean isSameTargetGroup(String pkgA, String pkgB) {
+        if (pkgA == null || pkgB == null || pkgA.isEmpty() || pkgB.isEmpty()) {
+            return false;
+        }
+        TargetSpec a = byPackage(pkgA);
+        TargetSpec b = byPackage(pkgB);
+        return a != null && b != null && primaryOf(a) == primaryOf(b);
     }
 
     /** The spec for a package, or null when the package is outside the registry. */
@@ -92,21 +139,6 @@ public final class TargetRegistry {
      * older config predates dynamic {@code companionBrowsers} discovery.
      */
     public static boolean isFallbackCompanionBrowser(String packageName) {
-        if (packageName == null || packageName.isEmpty()) {
-            return false;
-        }
-        return "com.android.chrome".equals(packageName)
-                || "com.chrome.beta".equals(packageName)
-                || "com.chrome.dev".equals(packageName)
-                || "com.chrome.canary".equals(packageName)
-                || "org.chromium.chrome".equals(packageName)
-                || "com.sec.android.app.sbrowser".equals(packageName)
-                || "com.microsoft.emmx".equals(packageName)
-                || "com.brave.browser".equals(packageName)
-                || "org.mozilla.firefox".equals(packageName)
-                || "com.kiwibrowser.browser".equals(packageName)
-                || "com.opera.browser".equals(packageName)
-                || "com.vivaldi.browser".equals(packageName)
-                || "org.lineageos.jelly".equals(packageName);
+        return DataCleanPolicy.isKnownBrowserPackage(packageName);
     }
 }

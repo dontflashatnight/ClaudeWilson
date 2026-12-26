@@ -38,7 +38,26 @@ public final class IpGuardPolicy {
     public static final String CONF_PATH = DIR + "/ip-guard.conf";
     public static final String SCRIPT_PATH = DIR + "/ip-guard.sh";
     public static final String PID_PATH = DIR + "/ip-guard.pid";
+    public static final String GUARD_HEARTBEAT_PATH = LOCK_DIR + "/guard.hb";
+    public static final long GUARD_HEARTBEAT_STALE_MS = 90_000L;
+    /** Grace window after cross-region snapshot restore before idle background locks can arm. */
+    public static final long RESTORE_GRACE_TTL_MS = 180_000L;
+    /** Handoff window while async {@code doApply()} finishes updating {@code ip-guard.conf}. */
+    public static final long RESTORE_GRACE_HANDOFF_MS = 15_000L;
+    /** Grace window after first stale heartbeat observation so a Doze-suspended daemon can wake. */
+    public static final long GUARD_STALE_WAKE_GRACE_MS = 10_000L;
+    public static final int STALE_ACTION_IGNORE = 0;
+    public static final int STALE_ACTION_OBSERVE = 1;
+    public static final int STALE_ACTION_KILL = 2;
+    public static final String SIGNAL_VPN_DOWN = "net:vpn-down";
+    public static final String SIGNAL_GUARD_STALE = "net:guard-stale";
+    /** Heartbeat third-field tun-mode codes: 0=non-TUN/TPROXY, 1=root-TUN, 2=Android VpnService. */
+    public static final int HB_TUN_NONE = 0;
+    public static final int HB_TUN_ROOT = 1;
+    public static final int HB_TUN_VPN_SVC = 2;
     public static final String IPTABLES_CHAIN = "cw_bg_drop";
+    /** Kernel default-deny chain blocking non-tunnel egress for active target UIDs in TUN mode. */
+    public static final String IPTABLES_TUN_LOCK_CHAIN = "cw_bg_tun_lock";
 
     /** User-approved defaults: strict protection on drops/country flips; alert on same-country IP rotation. */
     public static final boolean DEFAULT_KILL_ON_DROP = true;
@@ -408,8 +427,217 @@ public final class IpGuardPolicy {
         }
         return "config:missing".equals(cause)
                 || "config:corrupt".equals(cause)
+                || SIGNAL_GUARD_STALE.equals(cause)
+                || cause.startsWith("target:locked-to-")
                 || cause.isEmpty()
                 || isoUp.equalsIgnoreCase(parseTargetIsoFromSignal(cause));
+    }
+
+    /**
+     * Pure dynamic state transition for {@code expectTun} across live proxy changes:
+     * <ul>
+     *   <li>{@code tunUp == true}: immediately promotes {@code expectTun = true} so Architecture A+B
+     *       auto-arm even if the user started the persona before turning on FlClash/VPN;</li>
+     *   <li>{@code !tunUp && tproxyUp}: transitions to {@code false} when the user explicitly
+     *       switches to transparent TPROXY/REDIRECT (releases {@code cw_bg_tun_lock} cleanly);</li>
+     *   <li>{@code !tunUp && !tproxyUp}: preserves {@code prevExpectTun} so a sudden VPN drop never
+     *       disarms {@code cw_bg_tun_lock} or weakens drop detection.</li>
+     * </ul>
+     */
+    public static boolean resolveDynamicExpectTun(boolean prevExpectTun,
+                                                  boolean tunUp, boolean tproxyUp) {
+        if (tunUp) {
+            return true;
+        }
+        if (tproxyUp) {
+            return false;
+        }
+        return prevExpectTun;
+    }
+
+    /** Formats legacy 2-field daemon heartbeat payload {@code <epochMs>|<tunUp 0|1>}. */
+    public static String formatGuardHeartbeat(long nowMs, boolean tunUp) {
+        return nowMs + "|" + (tunUp ? "1" : "0");
+    }
+
+    /**
+     * Formats 3-field daemon heartbeat payload {@code <epochMs>|<proxyUp 0|1>|<tunMode 0|1|2>}
+     * so target-process hooks dynamically track TUN/VpnService vs TPROXY transitions without
+     * requiring a manual persona re-save.
+     */
+    public static String formatGuardHeartbeat(long nowMs, boolean proxyUp, int tunMode) {
+        return formatGuardHeartbeat(nowMs, proxyUp, tunMode, "");
+    }
+
+    /**
+     * Formats 3- or 4-field daemon heartbeat payload
+     * {@code <epochMs>|<proxyUp 0|1>|<tunMode 0|1|2>[|<activeTunIface>]}. The optional 4th field
+     * carries the live OS-resolved target tunnel interface name (including custom-named TUN/WG
+     * devices like {@code meta0} or {@code sing0}) when active.
+     */
+    public static String formatGuardHeartbeat(long nowMs, boolean proxyUp, int tunMode,
+                                              String activeTunIface) {
+        int m = (tunMode == HB_TUN_ROOT || tunMode == HB_TUN_VPN_SVC) ? tunMode : HB_TUN_NONE;
+        String base = nowMs + "|" + (proxyUp ? "1" : "0") + "|" + m;
+        String iface = activeTunIface == null ? "" : activeTunIface.trim();
+        if (!iface.isEmpty() && isSafeIfaceName(iface) && !isExcludedCarrierOrPhysicalIface(iface)) {
+            return base + "|" + iface;
+        }
+        return base;
+    }
+
+    /**
+     * Extracts the dynamic {@code tunMode} ({@link #HB_TUN_NONE}/{@link #HB_TUN_ROOT}/
+     * {@link #HB_TUN_VPN_SVC}) from a 3- or 4-field heartbeat, or {@code -1} for legacy 2-field/missing.
+     */
+    public static int parseGuardHeartbeatTunMode(String raw) {
+        if (raw == null) {
+            return -1;
+        }
+        String s = raw.trim();
+        int sep1 = s.indexOf('|');
+        if (sep1 <= 0) {
+            return -1;
+        }
+        int sep2 = s.indexOf('|', sep1 + 1);
+        if (sep2 <= sep1 + 1 || sep2 >= s.length() - 1) {
+            return -1;
+        }
+        int sep3 = s.indexOf('|', sep2 + 1);
+        String m = (sep3 > sep2 ? s.substring(sep2 + 1, sep3) : s.substring(sep2 + 1)).trim();
+        if ("0".equals(m)) return HB_TUN_NONE;
+        if ("1".equals(m)) return HB_TUN_ROOT;
+        if ("2".equals(m)) return HB_TUN_VPN_SVC;
+        return -1;
+    }
+
+    /**
+     * Extracts the optional 4th-field active tunnel interface name from a daemon heartbeat,
+     * validated against {@link #isSafeIfaceName} and {@link #isExcludedCarrierOrPhysicalIface}.
+     */
+    public static String parseGuardHeartbeatTunIface(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        int sep1 = s.indexOf('|');
+        if (sep1 <= 0) {
+            return "";
+        }
+        int sep2 = s.indexOf('|', sep1 + 1);
+        if (sep2 <= sep1 + 1) {
+            return "";
+        }
+        int sep3 = s.indexOf('|', sep2 + 1);
+        if (sep3 <= sep2 + 1 || sep3 >= s.length() - 1) {
+            return "";
+        }
+        String iface = s.substring(sep3 + 1).trim();
+        return (isSafeIfaceName(iface) && !isExcludedCarrierOrPhysicalIface(iface)) ? iface : "";
+    }
+
+    /**
+     * Evaluates root {@code IpGuardDaemon} heartbeat (both 2-field and 3-field formats) when
+     * Android 15 SELinux blocks direct {@code /sys/class/net} enumeration inside
+     * {@code untrusted_app}.
+     *
+     * <p>Returns {@code ""} when healthy or absent (no false kill if daemon has not published yet),
+     * {@link #SIGNAL_VPN_DOWN} when the daemon explicitly recorded {@code proxyUp=0}, or
+     * {@link #SIGNAL_GUARD_STALE} when the daemon stopped refreshing past {@code maxAgeMs}.
+     */
+    public static String evaluateGuardHeartbeat(String raw, long nowMs, long maxAgeMs) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        int sep = s.indexOf('|');
+        if (sep <= 0 || sep >= s.length() - 1) {
+            return "";
+        }
+        long ts;
+        try {
+            ts = Long.parseLong(s.substring(0, sep).trim());
+        } catch (NumberFormatException e) {
+            return "";
+        }
+        if (ts <= 0L) {
+            return "";
+        }
+        int sep2 = s.indexOf('|', sep + 1);
+        String flag = (sep2 > sep ? s.substring(sep + 1, sep2) : s.substring(sep + 1)).trim();
+        if ("0".equals(flag)) {
+            return SIGNAL_VPN_DOWN;
+        }
+        if (!"1".equals(flag)) {
+            return "";
+        }
+        long limit = maxAgeMs > 0L ? maxAgeMs : GUARD_HEARTBEAT_STALE_MS;
+        if (nowMs > ts && (nowMs - ts) > limit) {
+            return SIGNAL_GUARD_STALE;
+        }
+        return "";
+    }
+
+    /**
+     * True when a persisted {@code guard.hb} timestamp predates the current OS boot time (with a
+     * 5s RTC/NTP jitter margin), proving the device rebooted and {@code IpGuardDaemon} +
+     * {@code iptables}/{@code disable_ipv6} have NOT been re-armed in this boot session.
+     */
+    public static boolean isHeartbeatFromPreviousBoot(String raw, long bootTimeMs) {
+        if (raw == null || bootTimeMs <= 5_000L) {
+            return false;
+        }
+        String s = raw.trim();
+        int sep = s.indexOf('|');
+        if (sep <= 0) {
+            return false;
+        }
+        try {
+            long ts = Long.parseLong(s.substring(0, sep).trim());
+            return ts > 0L && ts < (bootTimeMs - 5_000L);
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Resolves how {@link #SIGNAL_GUARD_STALE} should be enforced when a target wakes from deep
+     * Doze (where {@code IpGuardDaemon}'s timers pause while wall-clock time advances):
+     * <ul>
+     *   <li>When {@code fromPreviousBoot} is true ({@code guard.hb} predates current OS boot):
+     *       returns {@link #STALE_ACTION_KILL} at 0ms (zero 10s grace, even if VPN is up) because
+     *       {@code IpGuardDaemon}, {@code iptables}, and kernel {@code disable_ipv6} are all
+     *       absent until the user opens ClaudeWilson once;</li>
+     *   <li>Within {@code wakeGraceMs} of first stale observation in the same boot:
+     *       {@link #STALE_ACTION_IGNORE} so a Doze-waking daemon can refresh {@code guard.hb};</li>
+     *   <li>Past {@code wakeGraceMs} while native {@code ConnectivityManager TRANSPORT_VPN} is
+     *       verified UP: {@link #STALE_ACTION_OBSERVE};</li>
+     *   <li>Past {@code wakeGraceMs} without verified {@code TRANSPORT_VPN}:
+     *       {@link #STALE_ACTION_KILL} (fail-closed for a genuinely dead daemon).</li>
+     * </ul>
+     */
+    public static int resolveGuardStaleAction(boolean vpnTransportVerifiedUp,
+                                              long firstStaleObservedMs,
+                                              long nowMs,
+                                              long wakeGraceMs) {
+        return resolveGuardStaleAction(vpnTransportVerifiedUp, firstStaleObservedMs,
+                nowMs, wakeGraceMs, false);
+    }
+
+    public static int resolveGuardStaleAction(boolean vpnTransportVerifiedUp,
+                                              long firstStaleObservedMs,
+                                              long nowMs,
+                                              long wakeGraceMs,
+                                              boolean fromPreviousBoot) {
+        if (fromPreviousBoot) {
+            return STALE_ACTION_KILL;
+        }
+        long grace = wakeGraceMs > 0L ? wakeGraceMs : GUARD_STALE_WAKE_GRACE_MS;
+        if (firstStaleObservedMs <= 0L || nowMs < firstStaleObservedMs
+                || (nowMs - firstStaleObservedMs) < grace) {
+            return STALE_ACTION_IGNORE;
+        }
+        return vpnTransportVerifiedUp ? STALE_ACTION_OBSERVE : STALE_ACTION_KILL;
     }
 
     /** Extracts the pre-flip IP (e.g. "1.1.1.1") from {@code ip:flip:1.1.1.1->2.2.2.2}, else "". */
@@ -477,6 +705,103 @@ public final class IpGuardPolicy {
     public static String lockReasonPath(String targetId) {
         String id = safeId(targetId);
         return LOCK_DIR + "/" + id + ".lockreason";
+    }
+
+    /** Formats the short-lived post-restore region-handoff grace marker path. */
+    public static String restoreGracePath(String targetId) {
+        String id = safeId(targetId);
+        return LOCK_DIR + "/" + id + ".restoregrace";
+    }
+
+    /** Formats a post-restore grace marker {@code <ISO>|<expiresAtMs>}. */
+    public static String formatRestoreGrace(String expectedIso, long expiresAtMs) {
+        String iso = normalizeIso(expectedIso);
+        if (iso.isEmpty() || expiresAtMs <= 0L) {
+            return "";
+        }
+        return iso + "|" + expiresAtMs;
+    }
+
+    /** True when a valid, unexpired post-restore grace marker matches {@code expectedIso}. */
+    public static boolean isRestoreGraceActive(String raw, String expectedIso, long nowMs) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return false;
+        }
+        String exp = normalizeIso(expectedIso);
+        if (exp.isEmpty()) {
+            return false;
+        }
+        String s = raw.trim();
+        int sep = s.indexOf('|');
+        if (sep <= 0 || sep >= s.length() - 1) {
+            return false;
+        }
+        String gIso = normalizeIso(s.substring(0, sep));
+        if (!exp.equals(gIso)) {
+            return false;
+        }
+        try {
+            long expiresAt = Long.parseLong(s.substring(sep + 1).trim());
+            return expiresAt > 0L && nowMs < expiresAt;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * True when an idle background country check should defer locking right after a cross-region
+     * snapshot restore so the user has time to switch VPN nodes. Always returns {@code false}
+     * whenever the target process is running or launching (strict fail-closed).
+     */
+    public static boolean shouldDeferLockForRestoreGrace(String graceRaw, String expectedIso,
+                                                         String liveIso,
+                                                         boolean targetActiveOrLaunching,
+                                                         long nowMs) {
+        if (targetActiveOrLaunching || !isRestoreGraceActive(graceRaw, expectedIso, nowMs)) {
+            return false;
+        }
+        String exp = normalizeIso(expectedIso);
+        String live = normalizeIso(liveIso);
+        if (!live.isEmpty() && live.equals(exp)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * True when an existing {@code .restoregrace} file can be cleaned up (expired, live VPN
+     * egress has aligned with {@code expectedIso}, or mismatched past the 15s {@code doApply()}
+     * handoff window so an async cross-region apply never deletes its own fresh grace marker).
+     */
+    public static boolean isRestoreGraceSatisfied(String graceRaw, String expectedIso,
+                                                  String liveIso, long nowMs) {
+        if (graceRaw == null || graceRaw.trim().isEmpty()) {
+            return false;
+        }
+        String s = graceRaw.trim();
+        int sep = s.indexOf('|');
+        if (sep <= 0 || sep >= s.length() - 1) {
+            return true;
+        }
+        String gIso = normalizeIso(s.substring(0, sep));
+        long expiresAt;
+        try {
+            expiresAt = Long.parseLong(s.substring(sep + 1).trim());
+        } catch (NumberFormatException ignored) {
+            return true;
+        }
+        if (gIso.isEmpty() || expiresAt <= 0L || nowMs >= expiresAt) {
+            return true;
+        }
+        String exp = normalizeIso(expectedIso);
+        String live = normalizeIso(liveIso);
+        if (!exp.isEmpty() && exp.equals(gIso)) {
+            return exp.equals(live);
+        }
+        // Grace targets a different ISO: protect freshly-written markers during async doApply()
+        // handoff (<15s old) from being deleted before ip-guard.conf updates to gIso.
+        long remaining = expiresAt - nowMs;
+        return remaining <= (RESTORE_GRACE_TTL_MS - RESTORE_GRACE_HANDOFF_MS);
     }
 
     /**
@@ -612,6 +937,18 @@ public final class IpGuardPolicy {
             return NETLINK_IGNORE;
         }
         String s = line.trim();
+        return classifyNetlinkLine(line, "");
+    }
+
+    /**
+     * Classifies an {@code ip monitor link route} line, also recognizing a live custom-named
+     * active tunnel interface (e.g. {@code meta0}, {@code sing0}) for 0ms {@link #NETLINK_TUN_DROP}.
+     */
+    public static int classifyNetlinkLine(String line, String activeTunIface) {
+        if (line == null) {
+            return NETLINK_IGNORE;
+        }
+        String s = line.trim();
         if (s.isEmpty() || s.contains(" lo ") || s.contains(" lo:")
                 || s.startsWith("local ") || s.startsWith("broadcast ")
                 || s.startsWith("Deleted local ") || s.startsWith("Deleted broadcast ")
@@ -621,10 +958,20 @@ public final class IpGuardPolicy {
         String lower = s.toLowerCase(Locale.ROOT);
         boolean mentionsTun = lower.contains(" tun") || lower.contains(" utun")
                 || lower.contains(" wg") || lower.contains(" tailscale")
-                || lower.contains(" ppp") || lower.contains(" warp")
+                || lower.contains(" ppp") || lower.contains(" zt") || lower.contains(" warp")
                 || lower.contains(": tun") || lower.contains(": utun")
                 || lower.contains(": wg") || lower.contains(": tailscale")
-                || lower.contains(": ppp") || lower.contains(": warp");
+                || lower.contains(": ppp") || lower.contains(": zt") || lower.contains(": warp");
+        if (!mentionsTun && activeTunIface != null) {
+            String act = activeTunIface.trim().toLowerCase(Locale.ROOT);
+            if (!act.isEmpty() && isSafeIfaceName(act) && !isExcludedCarrierOrPhysicalIface(act)) {
+                if (lower.contains(" " + act + " ") || lower.contains(" " + act + ":")
+                        || lower.contains(": " + act + ":") || lower.contains(": " + act + " ")
+                        || lower.endsWith(" " + act)) {
+                    mentionsTun = true;
+                }
+            }
+        }
         if (mentionsTun && (lower.startsWith("deleted ") || lower.contains("state down")
                 || lower.contains("no-carrier"))) {
             return NETLINK_TUN_DROP;
@@ -640,7 +987,128 @@ public final class IpGuardPolicy {
         return NETLINK_IGNORE;
     }
 
-    /** True when the interface name is a known VPN / WireGuard / Tailscale tunnel device. */
+    /** True when {@code name} is a safe Linux network interface identifier (1..15 chars). */
+    public static boolean isSafeIfaceName(String name) {
+        return name != null && name.matches("[A-Za-z0-9_.-]{1,15}");
+    }
+
+    /**
+     * True when {@code name} is a physical NIC, loopback, carrier VoWiFi ePDG tunnel, or
+     * kernel-internal encap stub that must never be treated as a user proxy VPN tunnel.
+     */
+    public static boolean isExcludedCarrierOrPhysicalIface(String name) {
+        if (name == null || name.isEmpty()) {
+            return true;
+        }
+        String n = name.toLowerCase(Locale.ROOT);
+        return "lo".equals(n)
+                || n.startsWith("wlan")
+                || n.startsWith("swlan")
+                || n.startsWith("rmnet")
+                || n.startsWith("r_rmnet")
+                || n.startsWith("ccmni")
+                || n.startsWith("epdg")
+                || n.startsWith("eth")
+                || n.startsWith("p2p")
+                || n.startsWith("dummy")
+                || n.startsWith("bond")
+                || n.startsWith("sit")
+                || n.startsWith("gre")
+                || n.startsWith("ip_vti")
+                || n.startsWith("ip6_vti")
+                || n.startsWith("ip6tnl")
+                || n.startsWith("tunl")
+                || n.startsWith("erspan")
+                || n.startsWith("ifb")
+                || n.startsWith("wifi-aware")
+                || n.startsWith("ap")
+                || n.startsWith("bt-pan")
+                || n.startsWith("usb")
+                || n.startsWith("rndis")
+                || n.startsWith("ncm");
+    }
+
+    /**
+     * Parses the egress device name following {@code dev } from {@code ip route get 1.1.1.1 ...}
+     * output, returning {@code ""} when unreachable or invalid.
+     */
+    public static String parseRouteDevice(String routeOutput) {
+        if (routeOutput == null || routeOutput.isEmpty()) {
+            return "";
+        }
+        String firstLine = routeOutput.trim();
+        int nl = firstLine.indexOf('\n');
+        if (nl > 0) {
+            firstLine = firstLine.substring(0, nl).trim();
+        }
+        if (firstLine.isEmpty() || firstLine.toLowerCase(Locale.ROOT).contains("unreachable")) {
+            return "";
+        }
+        String[] toks = firstLine.split("\\s+");
+        for (int i = 0; i + 1 < toks.length; i++) {
+            if ("dev".equals(toks[i])) {
+                String dev = toks[i + 1].trim();
+                return isSafeIfaceName(dev) ? dev : "";
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Name-agnostic classifier for an active target tunnel interface: returns {@code true} when
+     * the interface is UP/UNKNOWN ({@code operUp}), not a physical/carrier/ePDG interface, and
+     * EITHER carries Linux kernel TUN/WireGuard proof ({@code hasKernelTunProof}: sysfs
+     * {@code tun_flags} or {@code DEVTYPE=wireguard}) OR matches a standard tunnel prefix.
+     */
+    public static boolean isActiveTargetTunnelIface(String ifaceName,
+                                                    boolean hasKernelTunProof,
+                                                    boolean operUp) {
+        if (!operUp || !isSafeIfaceName(ifaceName) || isExcludedCarrierOrPhysicalIface(ifaceName)) {
+            return false;
+        }
+        return hasKernelTunProof || isTunnelInterfaceName(ifaceName);
+    }
+
+    /**
+     * POSIX/mksh snippet assigning {@code outVar} to the active tunnel interface routed by
+     * {@code uidVar} (if non-empty) via {@code ip route get 1.1.1.1 uid "$<uidVar>"} plus Linux
+     * kernel {@code /sys/class/net/<dev>/tun_flags} and {@code DEVTYPE=wireguard} verification.
+     * Ignores physical NICs, carrier {@code epdg*} tunnels, and unrouted side TUNs (such as
+     * transparent TPROXY's idle {@code netproxy}). Falls back to standard prefixes only when
+     * target UID routing is unavailable.
+     */
+    public static String shellDetectActiveTunSnippet(String uidVar, String outVar) {
+        String out = (outVar != null && outVar.matches("[A-Za-z_][A-Za-z0-9_]*")) ? outVar : "KTUN";
+        String uid = (uidVar != null && uidVar.matches("[A-Za-z_][A-Za-z0-9_]*")) ? uidVar : "";
+        StringBuilder sb = new StringBuilder();
+        sb.append(out).append("=''; RDEV=''; ");
+        if (!uid.isEmpty()) {
+            sb.append("if [ -n \"$").append(uid).append("\" ]; then ")
+                    .append("RDEV=$(ip route get 1.1.1.1 uid \"$").append(uid)
+                    .append("\" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i==\"dev\" && i<NF){print $(i+1); exit}}'); ")
+                    .append("fi; ");
+        }
+        sb.append("if [ -n \"$RDEV\" ]; then ")
+                .append("case \"$RDEV\" in ")
+                .append("lo|wlan*|swlan*|rmnet*|r_rmnet*|ccmni*|epdg*|eth*|p2p*|dummy*|bond*|sit*|gre*|ip_vti*|ip6_vti*|ip6tnl*|tunl*|erspan*|ifb*|wifi-aware*|ap*|bt-pan*|usb*|rndis*|ncm*) ;; ")
+                .append("*) ST=$(cat \"/sys/class/net/$RDEV/operstate\" 2>/dev/null); ")
+                .append("if [ \"$ST\" != \"down\" ]; then ")
+                .append("if [ -f \"/sys/class/net/$RDEV/tun_flags\" ] || grep -q 'DEVTYPE=wireguard' \"/sys/class/net/$RDEV/uevent\" 2>/dev/null; then ")
+                .append(out).append("=\"$RDEV\"; ")
+                .append("else case \"$RDEV\" in tun*|utun*|wg*|tailscale*|ppp*|zt*|warp*) ")
+                .append(out).append("=\"$RDEV\" ;; esac; fi; ")
+                .append("fi ;; esac; ")
+                .append("else ")
+                .append("for d in /sys/class/net/*; do n=\"${d##*/}\"; ")
+                .append("case \"$n\" in tun*|utun*|wg*|tailscale*|ppp*|zt*|warp*) ")
+                .append("ST=$(cat \"$d/operstate\" 2>/dev/null); ")
+                .append("if [ \"$ST\" != \"down\" ]; then ").append(out).append("=\"$n\"; break; fi ;; ")
+                .append("esac; done; ")
+                .append("fi; ");
+        return sb.toString();
+    }
+
+    /** True when the interface name is a known VPN / WireGuard / Tailscale / ZeroTier tunnel device. */
     public static boolean isTunnelInterfaceName(String name) {
         if (name == null || name.isEmpty()) {
             return false;
@@ -712,12 +1180,103 @@ public final class IpGuardPolicy {
                 + "done; fi";
     }
 
-    /** Cleanly unhooks and deletes {@link #IPTABLES_CHAIN} from both iptables and ip6tables. */
+    /**
+     * Returns true when kernel default-deny tunnel-only firewall ({@link #IPTABLES_TUN_LOCK_CHAIN})
+     * must be armed: strict {@code BLOCK_KILL} mode, {@code killOnDrop} enabled, and an active
+     * tunnel interface ({@code EXPECT_TUN=1}) rather than transparent TPROXY/REDIRECT on wlan0.
+     */
+    public static boolean shouldEngageTunLock(String guardMode, Config cfg, boolean expectTun) {
+        return expectTun
+                && cfg != null
+                && cfg.killOnDrop
+                && BodyguardPolicy.MODE_BLOCK_KILL.equals(BodyguardPolicy.normalizeMode(guardMode));
+    }
+
+    /**
+     * Builds an atomic kernel Netfilter default-deny chain ({@link #IPTABLES_TUN_LOCK_CHAIN}) on
+     * both {@code iptables} and {@code ip6tables}: allows loopback, standard tunnel prefixes
+     * ({@code lo}, {@code tun+}, {@code utun+}, {@code wg+}, {@code tailscale+}, {@code ppp+},
+     * {@code zt+}, {@code warp+}), and any validated custom-named active tunnel interfaces
+     * (e.g. {@code meta0}, {@code sing0}) while rejecting all direct non-tunnel egress for the
+     * specified numeric target UIDs at 0ms even if every userspace daemon and hook is absent.
+     */
+    public static String shellApplyTunLockUidsCommand(Collection<String> numericUids) {
+        return shellApplyTunLockUidsCommand(numericUids, null);
+    }
+
+    public static String shellApplyTunLockUidsCommand(Collection<String> numericUids,
+                                                      Collection<String> extraTunnelIfaces) {
+        Set<String> valid = new LinkedHashSet<String>();
+        if (numericUids != null) {
+            for (String u : numericUids) {
+                if (u != null && u.trim().matches("\\d+")) {
+                    valid.add(u.trim());
+                }
+            }
+        }
+        if (valid.isEmpty()) {
+            return shellClearTunLockCommand();
+        }
+        Set<String> customIfaces = new LinkedHashSet<String>();
+        if (extraTunnelIfaces != null) {
+            for (String raw : extraTunnelIfaces) {
+                if (raw == null) {
+                    continue;
+                }
+                String iface = raw.trim();
+                if (isSafeIfaceName(iface)
+                        && !isExcludedCarrierOrPhysicalIface(iface)
+                        && !isTunnelInterfaceName(iface)) {
+                    customIfaces.add(iface);
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("for IPT in iptables ip6tables; do ")
+                .append("$IPT -N ").append(IPTABLES_TUN_LOCK_CHAIN).append(" 2>/dev/null || true; ")
+                .append("$IPT -F ").append(IPTABLES_TUN_LOCK_CHAIN).append(" 2>/dev/null || true; ")
+                .append("$IPT -C OUTPUT -j ").append(IPTABLES_TUN_LOCK_CHAIN)
+                .append(" 2>/dev/null || $IPT -I OUTPUT 1 -j ").append(IPTABLES_TUN_LOCK_CHAIN)
+                .append(" 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o lo -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o tun+ -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o utun+ -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o wg+ -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o tailscale+ -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o ppp+ -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o zt+ -j RETURN 2>/dev/null || true; ")
+                .append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN).append(" -o warp+ -j RETURN 2>/dev/null || true; ");
+        for (String iface : customIfaces) {
+            sb.append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN)
+                    .append(" -o ").append(iface).append(" -j RETURN 2>/dev/null || true; ");
+        }
+        for (String uid : valid) {
+            sb.append("$IPT -A ").append(IPTABLES_TUN_LOCK_CHAIN)
+                    .append(" -m owner --uid-owner ").append(uid)
+                    .append(" -j REJECT 2>/dev/null || true; ");
+        }
+        sb.append("done");
+        return sb.toString();
+    }
+
+    /** Cleanly unhooks and deletes {@link #IPTABLES_TUN_LOCK_CHAIN} from iptables and ip6tables. */
+    public static String shellClearTunLockCommand() {
+        return "for IPT in iptables ip6tables; do "
+                + "while $IPT -D OUTPUT -j " + IPTABLES_TUN_LOCK_CHAIN + " 2>/dev/null; do :; done; "
+                + "$IPT -F " + IPTABLES_TUN_LOCK_CHAIN + " 2>/dev/null || true; "
+                + "$IPT -X " + IPTABLES_TUN_LOCK_CHAIN + " 2>/dev/null || true; "
+                + "done";
+    }
+
+    /** Cleanly unhooks and deletes {@link #IPTABLES_CHAIN} and {@link #IPTABLES_TUN_LOCK_CHAIN}. */
     public static String shellUnblockAllCommand() {
         return "for IPT in iptables ip6tables; do "
                 + "while $IPT -D OUTPUT -j " + IPTABLES_CHAIN + " 2>/dev/null; do :; done; "
                 + "$IPT -F " + IPTABLES_CHAIN + " 2>/dev/null || true; "
                 + "$IPT -X " + IPTABLES_CHAIN + " 2>/dev/null || true; "
+                + "while $IPT -D OUTPUT -j " + IPTABLES_TUN_LOCK_CHAIN + " 2>/dev/null; do :; done; "
+                + "$IPT -F " + IPTABLES_TUN_LOCK_CHAIN + " 2>/dev/null || true; "
+                + "$IPT -X " + IPTABLES_TUN_LOCK_CHAIN + " 2>/dev/null || true; "
                 + "done";
     }
 
@@ -736,10 +1295,14 @@ public final class IpGuardPolicy {
         }
         String safeTarget = (targetId != null && targetId.matches("[a-z0-9-]{1,24}"))
                 ? " " + targetId : "";
-        return "VPN=0; "
-                + "for d in /sys/class/net/*; do n=\"${d##*/}\"; "
-                + "case \"$n\" in tun*|utun*|wg*|tailscale*|ppp*|warp*) "
-                + "ip link show dev \"$n\" 2>/dev/null | grep -q 'UP' && VPN=1 && break ;; esac; done; "
+        TargetSpec spec = (targetId != null && !targetId.isEmpty())
+                ? TargetRegistry.findById(targetId) : null;
+        String uidResolve = (spec != null && ShellQuote.packageName(spec.packageName()))
+                ? "TUID=$(pm list packages -U " + spec.packageName() + " 2>/dev/null | sed -n 's/.*uid://p' | head -1); "
+                : "TUID=''; ";
+        return uidResolve
+                + shellDetectActiveTunSnippet("TUID", "KTUN")
+                + "VPN=0; [ -n \"$KTUN\" ] && VPN=1; "
                 + "TP=0; "
                 + "if iptables -t nat -S 2>/dev/null | grep -qE -- '-j (REDIRECT|TPROXY)( |$)' || "
                 + "iptables -t mangle -S 2>/dev/null | grep -qE -- '-j TPROXY( |$)'; then TP=1; fi; "
@@ -757,7 +1320,7 @@ public final class IpGuardPolicy {
      * and clears any active {@link #IPTABLES_CHAIN} rules cleanly.
      */
     public static String shellStopCommand() {
-        return "rm -f " + CONF_PATH + " " + SCRIPT_PATH + "; "
+        return "rm -f " + CONF_PATH + " " + SCRIPT_PATH + " " + GUARD_HEARTBEAT_PATH + "; "
                 + "if [ -f " + PID_PATH + " ]; then "
                 + "  P=$(cat " + PID_PATH + " 2>/dev/null); "
                 + "  if [ -n \"$P\" ]; then "
@@ -809,7 +1372,8 @@ public final class IpGuardPolicy {
         }
         sb.append("printf '%s' '").append(BodyguardPolicy.MODE_OFF).append("' > ")
                 .append(DIR).append("/guard.mode && chmod 644 ").append(DIR).append("/guard.mode; ");
-        sb.append("rm -f ").append(CONF_PATH).append(' ').append(PID_PATH).append("; ");
+        sb.append("rm -f ").append(CONF_PATH).append(' ').append(PID_PATH)
+                .append(' ').append(GUARD_HEARTBEAT_PATH).append("; ");
         sb.append(Ipv6Policy.shellRestoreCommand());
         return sb.toString();
     }
@@ -842,10 +1406,14 @@ public final class IpGuardPolicy {
         sb.append("mkdir -p ").append(DIR).append(" ").append(LOCK_DIR)
                 .append(" && chmod 755 ").append(DIR).append(" ").append(LOCK_DIR).append("; ");
         sb.append("APK=$(pm path ").append(selfPkg).append(" 2>/dev/null | cut -d: -f2 | head -1); ");
-        sb.append("EXP_TUN=0; EXP_PROXY=0; ")
-                .append("for d in /sys/class/net/*; do n=\"${d##*/}\"; ")
-                .append("case \"$n\" in tun*|utun*|wg*|tailscale*|ppp*|warp*) ")
-                .append("ip link show dev \"$n\" 2>/dev/null | grep -q 'UP' && EXP_TUN=1 && EXP_PROXY=1 && break ;; esac; done; ")
+        sb.append("EXP_TUN=0; EXP_PROXY=0; EXP_VPN_SVC=0; ")
+                .append("TUID=$(pm list packages -U ").append(targetPkg)
+                .append(" 2>/dev/null | sed -n 's/.*uid://p' | head -1); ")
+                .append(shellDetectActiveTunSnippet("TUID", "KTUN"))
+                .append("if [ -n \"$KTUN\" ]; then EXP_TUN=1; EXP_PROXY=1; fi; ")
+                .append("if [ \"$EXP_TUN\" = \"1\" ]; then ")
+                .append("dumpsys connectivity 2>/dev/null | grep -qE 'Transports: [^ ]*VPN' && EXP_VPN_SVC=1; ")
+                .append("fi; ")
                 .append("if [ \"$EXP_PROXY\" = \"0\" ]; then ")
                 .append("iptables -t nat -S 2>/dev/null | grep -qE -- '-j (REDIRECT|TPROXY)( |$)' && EXP_PROXY=1; ")
                 .append("iptables -t mangle -S 2>/dev/null | grep -qE -- '-j TPROXY( |$)' && EXP_PROXY=1; ")
@@ -865,6 +1433,7 @@ public final class IpGuardPolicy {
                 .append("POLL_MIN=").append(pollMin).append('\n')
                 .append("RESTRICTED_CSV=").append(restCsv).append('\n')
                 .append("EXPECT_TUN=$EXP_TUN\n")
+                .append("EXPECT_VPN_SVC=$EXP_VPN_SVC\n")
                 .append("EXPECT_PROXY=$EXP_PROXY\n")
                 .append("CW_IPCONF_EOF\n");
         sb.append("chmod 644 ").append(CONF_PATH).append(".tmp && mv -f ")

@@ -11,26 +11,31 @@
 
 ```
 model/TargetRegistry
-  ├─ Claude   (com.anthropic.claude)  full   /data/local/tmp/claudewilson/claude.json
-  └─ ChatGPT  (com.openai.chatgpt)    full   /data/local/tmp/claudewilson/chatgpt.json
+  ├─ Claude   (com.anthropic.claude)  full       /data/local/tmp/claudewilson/claude.json
+  │    └─ Duet (com.anthropic.aibo)   companion  同包备份/隔离、共享人设与独立基线（184 项）
+  └─ ChatGPT  (com.openai.chatgpt)    full       /data/local/tmp/claudewilson/chatgpt.json
         │
         ├─ Targets.current()       当前目标，持久化在 SharedPreferences
-        ├─ TargetSpec              package / market / domain / support / config path
+        ├─ TargetSpec              package / companion / market / egressProbeDomains / support / config path
         └─ TargetEvidence          包形态 + 名称级 store 清单 + 目标可见性证据
 ```
 
-两个目标各有独立的纯数据检查模型与只读采集器：
+已审计基线随 `app/assets/catalog/audited-targets.txt` 与 `bodyguard-allowlist.json` 自动同步（当前：`Claude v1.261224.19` 224 项、`Duet v1.261223.17` 184 项、`ChatGPT v1.2026.349` 250 项），各目标由纯数据检查模型与只读采集器驱动：
 
 ```
-model/ClaudeChecklist         Claude 检查项定义 + 跨项约束（纯数据）
-model/ChatGptChecklist        ChatGPT 检查项定义 + 跨项约束（纯数据）
-model/DiagnosticArchiveParser 只读解析 Sentry / Datadog / Bootstrap / Statsig / Model 缓存
-model/PersonaMatchEngine      历史上传观测与当前人设的漂移/禁区/污染判定
-model/PreflightVerdict        飞行前门禁聚合（就绪 / 安全运行中 / 阻断）
-ClaudeRiskCollector           Claude 固定键 + 暂存诊断（192 KB 限流）+ 系统快照
-ChatGptRiskCollector          ChatGPT 固定键 + 暂存诊断（192 KB 限流）+ 系统快照
-LedgerDb / LedgerIngestor     本地 SQLite v2 台账（upload_observations / target_http_events / target_diag_signals / incidents）
-TargetViewPanel               两端共用的三段目标视角（保镖 / 报表 / 6 维诊断）
+model/ClaudeChecklist          Claude 检查项定义 + 跨项约束（含 Duet 伴生包与 TEE 守护进程存活）
+model/ChatGptChecklist         ChatGPT 检查项定义 + 跨项约束
+model/TargetVersionPolicy      零重启版本锁 + 100 槽位账号容器（CE/DE/Ext + Duet + 人设与撒盐 ID）
+model/KeyboxValidator          离线 keybox.xml X.509 证书链校验（拦截过期 / AOSP 测试证书）
+model/IpGuardPolicy            0ms 断网熔断策略、跨区恢复防误锁静默、目标域名分流探测规则
+model/BodyguardEventCodec      128B CWBG1 协议 + 混淆版 LSPosed（Irena/JingMatrix）严格同包帧归因
+model/DiagnosticArchiveParser  只读解析 Sentry / Datadog / Bootstrap / Statsig / Model 缓存
+model/PersonaMatchEngine       历史上传观测的客观台账（与当前人设解耦）+ 禁区/污染判定
+model/PreflightVerdict         飞行前门禁聚合（就绪 / 安全运行中 / 阻断）
+ClaudeRiskCollector            Claude 固定键 + 暂存诊断（192 KB 限流）+ 系统快照
+ChatGptRiskCollector           ChatGPT 固定键 + 暂存诊断（192 KB 限流）+ 系统快照
+LedgerDb / LedgerIngestor      本地 SQLite v2 台账（upload_observations / target_http_events / target_diag_signals / incidents）
+TargetViewPanel                两端共用的三段目标视角（保镖 / 报表 / 6 维诊断）
 ```
 
 支持级别：
@@ -47,27 +52,30 @@ TargetViewPanel               两端共用的三段目标视角（保镖 / 报�
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
-│  UI & 编排层（com.walter.claudewilson，扁平包，57 个文件）                  │
-│  MainActivity · Dashboard（单页 ScrollView）                               │
+│  UI & 编排层（com.walter.claudewilson，扁平包，65 个文件）                  │
+│  MainActivity · Dashboard（单页 ScrollView + 顶部「向导」入口）             │
 │   ├─ PreflightBar          飞行前门禁（就绪 / 安全运行中 / 阻断）           │
-│   ├─ PersonaPanel          6 宫格人设工作台 + PersonaEditSheets 底部抽屉    │
-│   ├─ NetworkPanel          Shell 侧全维度网络探测与修复                    │
-│   ├─ DataCleanPanel        3 列遥测条（沙盒/浏览器/进程）+ 域级 Cookie 清理 │
-│   ├─ AppVisibilitySheet    HMA 预设分组隐藏（保活 OAuth / Play Billing）    │
+│   ├─ PersonaPanel          6 宫格人设工作台 + PersonaEditSheets / KeyboxSheets │
+│   ├─ NetworkPanel          Shell 侧目标域名分流探测 + UDP/STUN + IP 守卫    │
+│   ├─ DataCleanPanel        2 列遥测条（沙盒/多浏览器）+ 域级 Cookie/WebStorage 清理 │
+│   ├─ VersionGuardSheet     零重启 Play 4 库版本锁 + 100 槽位账号容器直切    │
+│   ├─ AppVisibilitySheet    内置包可见性隐藏（保活 OAuth / Play Billing）     │
 │   └─ TargetViewPanel       三段视角：保镖 · 报表（HTTP/5 维诊断）· 6 维诊断 │
 │                                                                           │
-│  动作通道：RootShell / ShizukuShell / RootActions / RegionActions /        │
-│           EnvSession / TelephonyReconciler / SystemBuild / LedgerDb       │
+│  动作与常驻通道：RootShell / ShizukuShell / Bridge / IpGuardDaemon /       │
+│                 TargetVersionStore / PlayStoreLockHelper / TrickyStoreSync │
+│                 EnvSession / TelephonyReconciler / SystemBuild / LedgerDb  │
 └───────────────────┬───────────────────────────────────────┬───────────────┘
                     │ 不可变模型 / 台账                       │ 特权 Shell（root / Shizuku）
                     ▼                                       ▼
 ┌───────────────────────────────────────────────────────────────────────────┐
-│  model/：纯数据与纯规则（62 个文件，零 android.*，零 CJK 文案）             │
+│  model/：纯数据与纯规则（72 个文件，零 android.*，零 CJK 文案）             │
 │  Snapshot · Finding · Report · TargetRegistry · TargetSpec · RiskModel     │
 │  ClaudeChecklist · ChatGptChecklist · PreflightVerdict · Ipv6Policy        │
 │  NetworkRules · AppVisibilityPolicy · BodyguardPolicy · BodyguardEventCodec│
+│  IpGuardPolicy · TargetVersionPolicy · KeyboxValidator · PersonaSnapshotCodec │
 │  DiagnosticArchiveParser · DiagnosticClassifier · PersonaMatchEngine       │
-│  PersonaSynth · SimPolicy · GeoTable · WifiProfile · BleProfile · ...      │
+│  PersonaSynth（SHA-256 前向安全动态噪声）· SimPolicy · GeoTable · ...       │
 └───────────────────────────────────▲───────────────────────────────────────┘
                                     │ List<Finding>（每个 probe 恰好一个）
 ┌───────────────────────────────────┴───────────────────────────────────────┐
@@ -80,15 +88,15 @@ TargetViewPanel               两端共用的三段目标视角（保镖 / 报�
 └───────────────────────────────────▲───────────────────────────────────────┘
                                     │
 ┌───────────────────────────────────┴───────────────────────────────────────┐
-│  assets/catalog & ipv6-prefixes.json：地区、运营商、机型、禁区与基线目录     │
+│  assets/catalog & ipv6-prefixes.json：2025–2026 旗舰机型、地区、基线与白名单│
 └───────────────────────────────────────────────────────────────────────────┘
 
 ┌───────────────────────────────────────────────────────────────────────────┐
-│  hook/（Vector / LSPosed 模块，21 个文件，运行在目标进程）                   │
+│  hook/（Vector / LSPosed 模块，22 个文件，运行在目标进程）                   │
 │  HookEntry（按 TargetRegistry 路由）· HookConfig（按目标 JSON）             │
 │  BuildHooks · TelephonyHooks · IdentityHooks · SystemPropertiesHooks       │
 │  LocationHooks · WifiHooks · BleHooks · SensorHooks · WebViewHooks         │
-│  NetworkHooks · RootArtifactHooks · BodyguardHooks · TelemetryHooks        │
+│  NetworkHooks · RootArtifactHooks · BodyguardHooks · SystemUpdateLockHooks │
 │  NativeHooks → libcwpersona.so（ARM64 · 16KB 页对齐 · BTI/PAC）            │
 │    open/openat/fopen(/proc/*) · __system_property_* · dl_iterate_phdr ·    │
 │    getifaddrs                                                              │
@@ -133,6 +141,13 @@ EnvSession（phase: OFF | APPLYING | ACTIVE | REVERTING | PARTIAL，单调 token
 - **`LinkProperties` 泛化**：凡来自隧道接口（`isTunnel == true`），无论代理内核分配何种 TUN 网段（`172.19.0.1/30`、`198.18.0.1/16`、`10.10.14.1/30`、`26.26.26.1/30`、`100.64.x.x`），统一改写为本机实时物理网卡 IPv4 及真实前缀长度；TUN 对端/私有 DNS 改写为公网 `1.1.1.1`（避免 Chromium 异步 DNS 走 LAN 绕过）；异常 MTU（如 `9000` / `1420`）收敛为 `1500`；剥离 TUN 子网路由与 `::/0 unreachable`。
 - **`NetworkCapabilities` & `NetworkInfo`**：屏蔽 `TRANSPORT_VPN`，修正并强制 `NET_CAPABILITY_NOT_VPN`（`hasCapability` + `getCapabilities`），剥离 `VpnTransportInfo{sessionId=...}` 与 `toString()` 痕迹，同步净化遗留 `NetworkInfo`（`TYPE_VPN` / `extra: VPN:...`）。
 
+### 4. 账号容器快照、封号重生与 0ms IP 守卫
+
+- **账号容器直切（`TargetVersionStore` / `TargetVersionPolicy`）**：每个目标支持最多 100 槽位本地快照（APK + CE/DE/Ext + 伴生包 `Duet` + `persona_identity.txt` 人设/网络/撒盐 ID），支持备注/置顶防清理与空包二次确认。同版本多号切换走 `same_ver_data` 原子覆写，保留系统 Keystore2 密钥免重登，同时自动隔离伴生包、清洗浏览器目标域名 Cookie 并还原对应人设。
+- **改机型 TEE / StrongBox Level 2 闭环（`KeyboxValidator` / `TrickyStoreSync` / `SystemBuild`）**：离线校验并原子导入 `keybox.xml`（拦截过期/测试证书，独立持久化备份至 `/data/adb/claudewilson/keybox_backup/`），同步 `ro.product.{vendor,odm}.{manufacturer,brand}`、`ro.product.*_for_attestation` 与 `security_patch.txt`，并监测重签模块守护进程存活状态。
+- **0ms IP 守卫与防旧连接复用（`IpGuardDaemon` / `ShellNetworkProbe`）**：独立常驻 `Bridge guard` 进程通过 `netlink` + `logcat` 实时监听路由与代理切换，目标域名分流探测出口（`claude.ai` / `anthropic.com` / `chatgpt.com` / `openai.com`）；启动禁用 HTTP keep-alive 池与 DNS 缓存、切网前强制 `ConnectionPool.evictAll()` + `InetAddress.clearDnsCache()`，异常时 0ms 下发 `iptables/ip6tables cw_bg_drop` 阻断并强停目标进程。
+- **混淆版 LSPosed 帧归因加固（`BodyguardEventCodec`）**：顶部 16 帧有界窗口识别随机包名 Xposed/LSPosed 分发类及其严格同包辅助帧（不向下吞噬 R8 子包，不把通用 SDK 类名当框架帧），避免 LSPosed Irena / JingMatrix 分支触发 `DYNAMIC_CODE` 误杀。
+
 ## 硬性不变量（由编译与构建守卫强制）
 
 1. **领域层纯净**：`model/` 与 `rule/` 编译时**不传入 `android.jar`**，并由 `test.py` 强制禁止 `import android.*` 与中文文案。
@@ -144,15 +159,15 @@ EnvSession（phase: OFF | APPLYING | ACTIVE | REVERTING | PARTIAL，单调 token
 
 | 层 | 文件数 | 说明 |
 |---|---:|---|
-| UI 与编排（扁平包） | 57 | Dashboard / 面板 / 抽屉 / 采集器 / SQLite 台账 / 特权通道 |
-| `model/` | 62 | 纯数据与纯规则（零 `android.*`） |
+| UI 与编排（扁平包） | 65 | Dashboard / 面板 / 抽屉 / 账号容器 / IP 守卫 / 硬件证明同步 / SQLite 台账 / 特权通道 |
+| `model/` | 72 | 纯数据与纯规则（零 `android.*`） |
 | `rule/` | 36 | 35 个纯规则 Probe + Registry |
 | `platform/` | 5 | 唯一设备采集层 |
-| `hook/` | 21 | Vector 模块与 Native 桥接 |
+| `hook/` | 22 | Vector 模块、系统更新锁与 Native 桥接 |
 | `app/jni/` | 1 | `cwpersona.c` → ARM64 16KB BTI/PAC `libcwpersona.so` |
-| 离线自测 | — | `python test.py` 当前 **837 项断言** |
+| 离线自测 | — | `python test.py` 当前 **1,007 项断言** |
 
 ## 构建与外部依赖
 
-- `tools/target_watch/` 在干净仓库中仅保留构建与自测依赖的 3 个结构化元数据文件（`hook_coverage_registry.json` 与 `baselines/*/latest.json`）；构建支持通过 `CW_OUT_DIR` 将中间产物输出到仓库外。
+- `tools/target_watch/` 维护构建与自测依赖的结构化元数据（`hook_coverage_registry.json`、`baselines/{claude,duet,chatgpt}/latest.json`、`signal_glossary.json`、`backlog.json`、`targets.json`）；构建支持通过 `CW_OUT_DIR` 将中间产物输出到仓库外。
 - 早期 `finject` / `BundledScript` / `root-mode/`（Frida 调试脚本）与旧 `RiskModelPanel` / `AccountLayerPanel` 已全部移除。

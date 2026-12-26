@@ -53,6 +53,27 @@ final class NetworkHooks {
     private static final ConcurrentHashMap<String, InetAddress> ifaceCache =
             new ConcurrentHashMap<>();
 
+    private static final ThreadLocal<Integer> INTERNAL_DEPTH = new ThreadLocal<Integer>();
+
+    static void enterInternal() {
+        Integer cur = INTERNAL_DEPTH.get();
+        INTERNAL_DEPTH.set(cur == null ? 1 : cur + 1);
+    }
+
+    static void exitInternal() {
+        Integer cur = INTERNAL_DEPTH.get();
+        if (cur == null || cur <= 1) {
+            INTERNAL_DEPTH.remove();
+        } else {
+            INTERNAL_DEPTH.set(cur - 1);
+        }
+    }
+
+    private static boolean isInternal() {
+        Integer cur = INTERNAL_DEPTH.get();
+        return cur != null && cur > 0;
+    }
+
     /**
      * Reentrant depth counter active inside LinkProperties internal mutators (addRoute,
      * removeRoute, addStackedLink — called during Parcel unmarshaling and copy construction).
@@ -334,6 +355,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(nc, "hasTransport",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void beforeHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             if (param.args.length > 0 && Integer.valueOf(TRANSPORT_VPN)
                                     .equals(param.args[0])) {
                                 param.setResult(false);
@@ -343,6 +365,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(nc, "hasCapability",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void beforeHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             if (param.args.length > 0 && Integer.valueOf(CAPABILITY_NOT_VPN)
                                     .equals(param.args[0])) {
                                 param.setResult(true);
@@ -352,6 +375,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(nc, "getCapabilities",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             Object value = param.getResult();
                             if (!(value instanceof int[])) return;
                             int[] caps = (int[]) value;
@@ -367,6 +391,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(nc, "getTransportTypes",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             Object value = param.getResult();
                             if (!(value instanceof int[])) return;
                             int[] types = (int[]) value;
@@ -381,6 +406,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(nc, "getTransportInfo",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             Object value = param.getResult();
                             if (value != null
                                     && value.getClass().getName().contains("VpnTransportInfo")) {
@@ -391,6 +417,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(nc, "toString",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             Object value = param.getResult();
                             if (value instanceof String) {
                                 String s = (String) value;
@@ -416,6 +443,7 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(cm, "getNetworkInfo",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void beforeHookedMethod(MethodHookParam param) {
+                            if (isInternal()) return;
                             if (param.args.length == 1
                                     && Integer.valueOf(TYPE_VPN).equals(param.args[0])) {
                                 param.setResult(null);
@@ -508,6 +536,7 @@ final class NetworkHooks {
                 XposedBridge.hookAllMethods(proxyCls, "getPort", negPort);
                 XposedBridge.hookAllMethods(proxyCls, "getDefaultPort", negPort);
             }
+            installBypassAndProxySelectorHooks(loader);
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook android.net.Proxy: " + t);
         }
@@ -762,7 +791,16 @@ final class NetworkHooks {
             XposedBridge.hookAllMethods(lpClass, "getAddresses", inetAddrHook);
             XposedBridge.hookAllMethods(lpClass, "getAllAddresses", inetAddrHook);
 
-            // 4b. DNS servers & MTU on tunnel LinkProperties (hides 172.19.0.2 / 198.18.0.2 / MTU 9000)
+            // 4b. DNS servers, search domains & MTU on tunnel LinkProperties (hides 172.19.0.2 / 198.18.0.2 / MTU 9000)
+            XposedBridge.hookAllMethods(lpClass, "getDomains",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                        @Override protected void afterHookedMethod(MethodHookParam param) {
+                            String realIface = readRawIface(param.thisObject, lpIfaceField);
+                            if (badName(realIface)) {
+                                param.setResult(null);
+                            }
+                        }
+                    });
             XposedBridge.hookAllMethods(lpClass, "getDnsServers",
                     new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
@@ -1188,6 +1226,125 @@ final class NetworkHooks {
                                                         Constructor<?> laCtor4) {
         InetAddress v4 = fallbackLanV4Address();
         return v4 != null ? buildLinkAddress(laCtor2, laCtor4, v4, fallbackLanV4PrefixLen()) : null;
+    }
+
+    private static final ThreadLocal<Boolean> NET_BYPASS_GUARD = new ThreadLocal<Boolean>();
+
+    /**
+     * Prevents underlying physical-network bypass probes ({@code Network.openConnection} to
+     * {@code /cdn-cgi/trace}, {@code Network.bindSocket}) from escaping the active VPN route, and
+     * keeps {@code ProxySelector.select} aligned with {@code getDefaultProxy() == null}.
+     */
+    private static void installBypassAndProxySelectorHooks(final ClassLoader loader) {
+        try {
+            Class<?> netCls = XposedHelpers.findClassIfExists("android.net.Network", loader);
+            if (netCls != null) {
+                XposedBridge.hookAllMethods(netCls, "openConnection",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                                if (Boolean.TRUE.equals(NET_BYPASS_GUARD.get())) return;
+                                if (param.thisObject == null || param.args == null
+                                        || param.args.length == 0) return;
+                                Object active = resolveActiveNetwork(loader);
+                                if (active != null && !active.equals(param.thisObject)) {
+                                    NET_BYPASS_GUARD.set(Boolean.TRUE);
+                                    try {
+                                        Object conn = param.args.length >= 2
+                                                ? XposedHelpers.callMethod(active, "openConnection",
+                                                        param.args[0], param.args[1])
+                                                : XposedHelpers.callMethod(active, "openConnection",
+                                                        param.args[0]);
+                                        param.setResult(conn);
+                                    } catch (Throwable ignored) {
+                                    } finally {
+                                        NET_BYPASS_GUARD.remove();
+                                    }
+                                }
+                            }
+                        });
+                XposedBridge.hookAllMethods(netCls, "bindSocket",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                                if (Boolean.TRUE.equals(NET_BYPASS_GUARD.get())) return;
+                                if (param.thisObject == null || param.args == null
+                                        || param.args.length == 0) return;
+                                Object active = resolveActiveNetwork(loader);
+                                if (active != null && !active.equals(param.thisObject)) {
+                                    NET_BYPASS_GUARD.set(Boolean.TRUE);
+                                    try {
+                                        XposedHelpers.callMethod(active, "bindSocket", param.args[0]);
+                                        param.setResult(null);
+                                    } catch (Throwable ignored) {
+                                    } finally {
+                                        NET_BYPASS_GUARD.remove();
+                                    }
+                                }
+                            }
+                        });
+            }
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook net-bypass: " + t);
+            }
+        }
+        try {
+            Class<?> psCls = XposedHelpers.findClassIfExists("java.net.ProxySelector", loader);
+            if (psCls != null) {
+                XposedBridge.hookAllMethods(psCls, "getDefault",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                            @Override protected void afterHookedMethod(MethodHookParam param) {
+                                Object ps = param.getResult();
+                                if (ps == null) return;
+                                hookProxySelectorInstance(ps.getClass());
+                            }
+                        });
+            }
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook proxy-selector: " + t);
+            }
+        }
+    }
+
+    private static final Set<String> HOOKED_PROXY_SELECTORS =
+            Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+
+    private static void hookProxySelectorInstance(Class<?> implCls) {
+        if (implCls == null) return;
+        String name = implCls.getName();
+        if (!HOOKED_PROXY_SELECTORS.add(name)) return;
+        try {
+            XposedBridge.hookAllMethods(implCls, "select",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                        @Override protected void afterHookedMethod(MethodHookParam param) {
+                            Object res = param.getResult();
+                            if (!(res instanceof List)) return;
+                            List<?> list = (List<?>) res;
+                            for (Object item : list) {
+                                if (item instanceof java.net.Proxy) {
+                                    java.net.Proxy p = (java.net.Proxy) item;
+                                    if (p.type() != java.net.Proxy.Type.DIRECT) {
+                                        param.setResult(Collections.singletonList(java.net.Proxy.NO_PROXY));
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Object resolveActiveNetwork(ClassLoader loader) {
+        try {
+            android.content.Context ctx = HookContext.app(loader);
+            if (ctx == null) return null;
+            Object cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return null;
+            return XposedHelpers.callMethod(cm, "getActiveNetwork");
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static boolean isHiddenInterface(NetworkInterface ni) {

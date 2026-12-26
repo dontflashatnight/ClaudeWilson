@@ -56,6 +56,15 @@ final class SystemBuild {
     private static final String[] BUILD_KEYS = {
             "ro.product.manufacturer",
             "ro.product.brand",
+            "ro.product.vendor.manufacturer",
+            "ro.product.vendor.brand",
+            "ro.product.odm.manufacturer",
+            "ro.product.odm.brand",
+            "ro.product.manufacturer_for_attestation",
+            "ro.product.brand_for_attestation",
+            "ro.product.model_for_attestation",
+            "ro.product.device_for_attestation",
+            "ro.product.name_for_attestation",
             "ro.product.model",
             "ro.product.device",
             "ro.product.name",
@@ -98,6 +107,15 @@ final class SystemBuild {
         String fingerprint = PersonaSynth.fingerprint(dv[2], dv[5], dv[4], dv[11], dv[9], dv[10]);
         out.put("ro.product.manufacturer", dv[1]);
         out.put("ro.product.brand", dv[2]);
+        out.put("ro.product.vendor.manufacturer", dv[1]);
+        out.put("ro.product.vendor.brand", dv[2]);
+        out.put("ro.product.odm.manufacturer", dv[1]);
+        out.put("ro.product.odm.brand", dv[2]);
+        out.put("ro.product.manufacturer_for_attestation", dv[1]);
+        out.put("ro.product.brand_for_attestation", dv[2]);
+        out.put("ro.product.model_for_attestation", dv[3]);
+        out.put("ro.product.device_for_attestation", dv[4]);
+        out.put("ro.product.name_for_attestation", dv[5]);
         out.put("ro.product.model", dv[3]);
         out.put("ro.product.device", dv[4]);
         out.put("ro.product.name", dv[5]);
@@ -258,11 +276,12 @@ final class SystemBuild {
      */
     private static void backup(StringBuilder sh) {
         sh.append("BAK=").append(BACKUP).append('\n');
-        sh.append("[ -f $BAK ] || { : > $BAK; for k in");
+        sh.append("[ -f $BAK ] || : > $BAK\n");
+        sh.append("for k in");
         for (String key : keys()) {
             sh.append(' ').append(key);
         }
-        sh.append("; do echo \"$k=$(getprop $k)\" >> $BAK; done; }\n");
+        sh.append("; do grep -q \"^${k}=\" $BAK 2>/dev/null || echo \"$k=$(getprop $k)\" >> $BAK; done\n");
         // The control app reads this file to answer "what was the real device". A root umask of
         // 077 would make it owner-only and that answer unreadable to the app's own uid.
         sh.append("chmod 644 $BAK 2>/dev/null || true\n");

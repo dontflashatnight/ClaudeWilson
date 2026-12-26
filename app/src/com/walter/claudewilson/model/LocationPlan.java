@@ -24,6 +24,7 @@ public final class LocationPlan {
     public final double longitude;
     public final long seed;
     public final boolean coarse;
+    private final byte[] prfKey;
     private final double altitudeMeters;
     private final double baseAccuracyMeters;
     private final double jitterRadiusMeters;
@@ -32,6 +33,11 @@ public final class LocationPlan {
     private final float bearingDegrees;
 
     public LocationPlan(double latitude, double longitude, long seed, boolean coarse) {
+        this(latitude, longitude, seed, coarse, null);
+    }
+
+    public LocationPlan(double latitude, double longitude, long seed, boolean coarse,
+                        byte[] ephemeralKey32) {
         if (!valid(latitude, longitude)) {
             throw new IllegalArgumentException("invalid coordinates");
         }
@@ -39,6 +45,7 @@ public final class LocationPlan {
         this.longitude = longitude;
         this.seed = seed;
         this.coarse = coarse;
+        this.prfKey = CryptoSignalNoise.deriveKey("cw-loc-v2", ephemeralKey32, seed);
         this.altitudeMeters = 5.0d + Math.floorMod(seed, 120L);
         this.baseAccuracyMeters = 4.0d + Math.floorMod(seed / 7L, 50L) / 10.0d;
         this.jitterRadiusMeters = 3.0d + Math.floorMod(seed / 17L, 5L);
@@ -62,10 +69,10 @@ public final class LocationPlan {
         double phase = (double) Math.floorMod(tick, 8L) / 8.0d;
         double smooth = phase * phase * (3.0d - 2.0d * phase);
 
-        double x0 = noise(seed, block, 0);
-        double y0 = noise(seed, block, 1);
-        double x1 = noise(seed, block + 1L, 0);
-        double y1 = noise(seed, block + 1L, 1);
+        double x0 = CryptoSignalNoise.keyedUnit(prfKey, "loc-xy", block, 0);
+        double y0 = CryptoSignalNoise.keyedUnit(prfKey, "loc-xy", block, 1);
+        double x1 = CryptoSignalNoise.keyedUnit(prfKey, "loc-xy", block + 1L, 0);
+        double y1 = CryptoSignalNoise.keyedUnit(prfKey, "loc-xy", block + 1L, 1);
         double dx = (x0 + (x1 - x0) * smooth) * 0.875d * jitterRadiusMeters;
         double dy = (y0 + (y1 - y0) * smooth) * 0.875d * jitterRadiusMeters;
         double distance = Math.hypot(dx, dy);
@@ -77,8 +84,15 @@ public final class LocationPlan {
 
         double accuracy = baseAccuracyMeters;
         long accuracyBlock = Math.floorDiv(tick, 8L);
-        double accuracyNoise = noise(seed, accuracyBlock, 2);
+        double accuracyNoise = CryptoSignalNoise.keyedUnit(prfKey, "loc-acc", accuracyBlock, 2);
         accuracy = Math.max(0.5d, accuracy * (1.0d + 0.12d * accuracyNoise));
+
+        double altDrift = CryptoSignalNoise.smoothUnit(
+                prfKey, "loc-alt", elapsedRealtimeNanos, 20_000_000_000L, 3) * 0.45d;
+        double liveAltitude = Math.max(0.0d, altitudeMeters + altDrift);
+        int satDelta = (int) Math.round(CryptoSignalNoise.smoothUnit(
+                prfKey, "loc-sat", elapsedRealtimeNanos, 30_000_000_000L, 4) * 1.5d);
+        int liveSats = Math.max(8, Math.min(24, satelliteCount + satDelta));
 
         lat = clamp(lat + dy / METERS_PER_DEGREE, -90.0d, 90.0d);
         double cos = Math.max(1.0E-6d, Math.abs(Math.cos(Math.toRadians(lat))));
@@ -99,22 +113,19 @@ public final class LocationPlan {
         }
 
         float accuracyMeters = (float) accuracy;
-        return new LocationFix(lat, lng, altitudeMeters, accuracyMeters,
+        return new LocationFix(lat, lng, liveAltitude, accuracyMeters,
                 speedMps, bearingDegrees,
                 (float) Math.max(1.5d, accuracy * 1.5d),
                 (float) Math.max(0.15d, Math.min(1.5d, accuracy * 0.12d)),
                 12.0f,
                 hasAltitude, hasSpeed, hasBearing,
-                nowMillis, Math.max(0L, elapsedRealtimeNanos), satelliteCount);
+                nowMillis, Math.max(0L, elapsedRealtimeNanos), liveSats);
     }
 
-    /** VirtualRegion {@code C3.v#b}: a stable value in [-1, 1) for a seed/tick/channel. */
+    /** Cryptographically one-way keyed SHA-256 value in {@code [-1, 1)} (replaces invertible SplitMix64). */
     static double noise(long seed, long tick, int channel) {
-        long h = (seed * -7046029254386353131L) ^ (tick * -4658895280553007687L)
-                ^ ((long) channel * -7723592293110705685L);
-        h = (h ^ (h >>> 30)) * -4658895280553007687L;
-        h = (h ^ (h >>> 27)) * -7723592293110705685L;
-        return ((((h ^ (h >>> 31)) >>> 11) * 1.1102230246251565E-16d) * 2.0d) - 1.0d;
+        byte[] k = CryptoSignalNoise.deriveKey("cw-loc-v2", null, seed);
+        return CryptoSignalNoise.keyedUnit(k, "loc-xy", tick, channel);
     }
 
     private static double clamp(double value, double min, double max) {

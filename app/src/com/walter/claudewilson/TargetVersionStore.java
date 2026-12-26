@@ -29,14 +29,24 @@ final class TargetVersionStore {
         final String mode;
         final String detail;
         final TargetVersionPolicy.SnapshotMeta snapshot;
+        final boolean identityRestored;
+        final String restoredIso;
 
         OpResult(boolean ok, boolean playLockApplied, String mode, String detail,
                  TargetVersionPolicy.SnapshotMeta snapshot) {
+            this(ok, playLockApplied, mode, detail, snapshot, false, "");
+        }
+
+        OpResult(boolean ok, boolean playLockApplied, String mode, String detail,
+                 TargetVersionPolicy.SnapshotMeta snapshot,
+                 boolean identityRestored, String restoredIso) {
             this.ok = ok;
             this.playLockApplied = playLockApplied;
             this.mode = mode == null ? "" : mode;
             this.detail = detail == null ? "" : detail;
             this.snapshot = snapshot;
+            this.identityRestored = identityRestored;
+            this.restoredIso = restoredIso == null ? "" : restoredIso;
         }
     }
 
@@ -51,6 +61,17 @@ final class TargetVersionStore {
 
     static boolean isBackupInFlight(TargetSpec spec) {
         return spec != null && BACKUP_IN_FLIGHT.contains(spec.id());
+    }
+
+    /** True if the target currently has non-cache user data files in CE worth backing up. */
+    static boolean hasBackupableData(TargetSpec spec) {
+        if (spec == null || !RootShell.rootReady()) {
+            return false;
+        }
+        String out = RootShell.run(
+                TargetVersionPolicy.buildHasBackupableDataCommand(spec.packageName()),
+                512, 8_000L);
+        return parseLong(out == null ? "" : out.trim()) > 0L;
     }
 
     private TargetVersionStore() {
@@ -89,8 +110,11 @@ final class TargetVersionStore {
             OpResult res = setUpdateLock(appCtx, spec, true);
             if (!res.ok) {
                 AUTO_LOCK_ATTEMPTED.remove(spec.id());
-            } else if (onLocked != null) {
-                onLocked.run();
+            } else {
+                maybeAutoBackupNewVersion(appCtx, spec, onLocked);
+                if (onLocked != null) {
+                    onLocked.run();
+                }
             }
         }, "verguard-autolock-" + spec.id()).start();
     }
@@ -143,6 +167,45 @@ final class TargetVersionStore {
         }
         String raw = readTextFile(TargetVersionPolicy.lockFilePath(spec.id()));
         return TargetVersionPolicy.parseLock(raw);
+    }
+
+    static TargetVersionPolicy.ActiveSnapshotState readActiveSnapshot(TargetSpec spec) {
+        if (spec == null) {
+            return TargetVersionPolicy.ActiveSnapshotState.none();
+        }
+        String raw = readTextFile(TargetVersionPolicy.activeSnapshotFilePath(spec.id()));
+        return TargetVersionPolicy.parseActiveSnapshot(raw);
+    }
+
+    static void recordActiveSnapshot(Context ctx, TargetSpec spec,
+                                     TargetVersionPolicy.SnapshotMeta snap,
+                                     boolean withData, long lastUpdateTime) {
+        if (spec == null || snap == null || !snap.isValid() || !RootShell.rootReady()) {
+            return;
+        }
+        long lut = lastUpdateTime;
+        if (lut <= 0L && ctx != null) {
+            VersionInfo cur = queryInstalledVersion(ctx, spec.packageName());
+            if (cur != null && cur.versionCode == snap.versionCode) {
+                lut = cur.lastUpdateTime;
+            }
+        }
+        String path = TargetVersionPolicy.activeSnapshotFilePath(spec.id());
+        String body = TargetVersionPolicy.formatActiveSnapshot(
+                snap.snapshotId, snap.versionCode, lut, withData);
+        String cmd = "mkdir -p " + ShellQuote.quote(TargetVersionPolicy.LOCK_DIR)
+                + " && chmod 755 " + ShellQuote.quote(TargetVersionPolicy.LOCK_DIR)
+                + " && printf %s " + ShellQuote.quote(body) + " > " + ShellQuote.quote(path)
+                + " && chmod 644 " + ShellQuote.quote(path);
+        RootShell.run(cmd, Output.MAX, 10_000L);
+    }
+
+    static void clearActiveSnapshot(TargetSpec spec) {
+        if (spec == null || !RootShell.rootReady()) {
+            return;
+        }
+        String path = TargetVersionPolicy.activeSnapshotFilePath(spec.id());
+        RootShell.run("rm -f " + ShellQuote.quote(path), Output.MAX, 10_000L);
     }
 
     static boolean isUpdateLocked(TargetSpec spec) {
@@ -200,13 +263,15 @@ final class TargetVersionStore {
         synchronized (BACKUP_SERIAL_LOCK) {
             List<TargetVersionPolicy.SnapshotMeta> before = listSnapshots(spec);
             long nowMs = System.currentTimeMillis();
-            if (autoTrigger && TargetVersionPolicy.hasSnapshotForVersion(before, ver.versionCode)) {
-                return new OpResult(true, false, "already_backed_up", "dedup", before.get(0));
-            }
-            TargetVersionPolicy.SnapshotMeta recent = TargetVersionPolicy.findRecentSnapshot(
-                    before, ver.versionCode, nowMs, DEDUP_WINDOW_MS);
-            if (recent != null) {
-                return new OpResult(true, false, "recent_dedup", "already_fresh", recent);
+            if (autoTrigger) {
+                if (TargetVersionPolicy.hasSnapshotForVersion(before, ver.versionCode)) {
+                    return new OpResult(true, false, "already_backed_up", "dedup", before.get(0));
+                }
+                TargetVersionPolicy.SnapshotMeta recent = TargetVersionPolicy.findRecentSnapshot(
+                        before, ver.versionCode, nowMs, DEDUP_WINDOW_MS);
+                if (recent != null) {
+                    return new OpResult(true, false, "recent_dedup", "already_fresh", recent);
+                }
             }
             BACKUP_IN_FLIGHT.add(spec.id());
             try {
@@ -235,11 +300,36 @@ final class TargetVersionStore {
                 if (!meta.isValid()) {
                     return new OpResult(false, false, "", "invalid_snapshot_meta", null);
                 }
-                String metaPath = TargetVersionPolicy.snapshotMetaPath(spec.id(), snapshotId);
-                String writeMeta = "printf %s " + ShellQuote.quote(TargetVersionPolicy.formatMeta(meta))
-                        + " > " + ShellQuote.quote(metaPath)
-                        + " && chmod 644 " + ShellQuote.quote(metaPath);
-                RootShell.run(writeMeta, Output.MAX, 15_000L);
+                if (hasData) {
+                    StringBuilder compIds = new StringBuilder();
+                    long totalDataBytes = dataBytes;
+                    for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+                        String cCmd = TargetVersionPolicy.buildCompanionBackupCommand(
+                                comp.id(), comp.packageName(), destDir);
+                        String cOut = RootShell.run(cCmd, Output.MAX, 60_000L);
+                        String cLine = findPrefixedLine(cOut, "CW_COMP_SNAP|" + comp.id() + "|");
+                        if (cLine != null) {
+                            String[] cp = cLine.split("\\|", -1);
+                            long cb = cp.length > 2 ? parseLong(cp[2]) : 0L;
+                            boolean chas = cp.length > 3 && "1".equals(cp[3].trim());
+                            if (chas) {
+                                totalDataBytes += cb;
+                                if (compIds.length() > 0) compIds.append(',');
+                                compIds.append(comp.id());
+                            }
+                        }
+                    }
+                    if (compIds.length() > 0) {
+                        meta = meta.withCompanionsAndDataBytes(compIds.toString(), totalDataBytes);
+                    }
+                }
+                if (!updateSnapshotMeta(spec, meta)) {
+                    return new OpResult(false, false, "", "write_meta_failed", null);
+                }
+                if (hasData && ctx != null) {
+                    writeSnapshotIdentity(ctx, spec, snapshotId, ver.firstInstallTime);
+                }
+                recordActiveSnapshot(ctx, spec, meta, hasData, ver.lastUpdateTime);
 
                 TargetVersionPolicy.LockState lock = readLockState(spec);
                 List<TargetVersionPolicy.SnapshotMeta> prune = TargetVersionPolicy.pruneCandidates(
@@ -308,12 +398,28 @@ final class TargetVersionStore {
         return new OpResult(true, playOk, "locked", playOk ? "play_locked" : "lock_file_only", null);
     }
 
+    static boolean updateSnapshotMeta(TargetSpec spec, TargetVersionPolicy.SnapshotMeta meta) {
+        if (spec == null || meta == null || !meta.isValid() || !RootShell.rootReady()) {
+            return false;
+        }
+        String metaPath = TargetVersionPolicy.snapshotMetaPath(spec.id(), meta.snapshotId);
+        String writeMeta = "printf %s " + ShellQuote.quote(TargetVersionPolicy.formatMeta(meta))
+                + " > " + ShellQuote.quote(metaPath)
+                + " && chmod 644 " + ShellQuote.quote(metaPath);
+        RootShell.run(writeMeta, Output.MAX, 15_000L);
+        return new File(metaPath).isFile();
+    }
+
     static boolean deleteSnapshot(TargetSpec spec, String snapshotId) {
         if (spec == null || snapshotId == null || snapshotId.isEmpty() || !RootShell.rootReady()) {
             return false;
         }
         String dir = TargetVersionPolicy.snapshotDir(spec.id(), snapshotId);
         RootShell.run("rm -rf " + ShellQuote.quote(dir), Output.MAX, 15_000L);
+        TargetVersionPolicy.ActiveSnapshotState active = readActiveSnapshot(spec);
+        if (snapshotId.equals(active.snapshotId)) {
+            clearActiveSnapshot(spec);
+        }
         return !new File(dir).exists();
     }
 
@@ -369,15 +475,194 @@ final class TargetVersionStore {
                         + " && chmod 644 " + ShellQuote.quote(lockPath), Output.MAX, 10_000L);
                 runPlayStoreLock(ctx, spec.packageName(), true, snap.versionCode);
             }
+            if (restoreData) {
+                for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+                    String cCmd = TargetVersionPolicy.buildCompanionRestoreOrIsolateCommand(
+                            comp.id(), comp.packageName(), snapDir);
+                    String cOut = RootShell.run(cCmd, Output.MAX, 60_000L);
+                    if (cOut != null && cOut.contains("CW_COMP_RESTORE|" + comp.id() + "|cleared")) {
+                        clearActiveSnapshot(comp);
+                    }
+                }
+            }
+            VersionInfo postVer = queryInstalledVersion(ctx, spec.packageName());
+            long postLut = (postVer != null && postVer.versionCode == snap.versionCode)
+                    ? postVer.lastUpdateTime : 0L;
+            recordActiveSnapshot(ctx, spec, snap, restoreData && snap.hasData, postLut);
+            boolean identityRestored = false;
+            String restoredIso = "";
+            if (restoreData && ctx != null) {
+                String prevIso = "";
+                try {
+                    prevIso = new PersonaState(ctx).regionIso(Dashboard.activeUserId());
+                } catch (Throwable ignored) {
+                }
+                String isoRes = restoreSnapshotIdentity(ctx, spec, snap.snapshotId, prevIso);
+                if (isoRes != null) {
+                    identityRestored = true;
+                    restoredIso = isoRes;
+                } else {
+                    // Seamless silent upgrade for legacy snapshots without persona_identity.txt;
+                    // skip silently if read-only sandbox clues conflict with current space region.
+                    String clueIso = probeSandboxRegionClue(spec);
+                    if (com.walter.claudewilson.model.PersonaSnapshotCodec
+                            .shouldBackfillLegacyIdentity(prevIso, clueIso)) {
+                        writeSnapshotIdentity(ctx, spec, snap.snapshotId,
+                                postVer != null ? postVer.firstInstallTime : 0L);
+                    }
+                }
+            }
+            boolean browserCleaned = false;
+            if (ctx != null) {
+                try {
+                    browserCleaned = DataClean.cleanTargetBrowsers(ctx, spec);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!restoreData) {
+                StringBuilder clrGrace = new StringBuilder("rm -f ")
+                        .append(ShellQuote.quote(
+                                com.walter.claudewilson.model.IpGuardPolicy.restoreGracePath(spec.id())));
+                for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+                    clrGrace.append(' ').append(ShellQuote.quote(
+                            com.walter.claudewilson.model.IpGuardPolicy.restoreGracePath(comp.id())));
+                }
+                clrGrace.append(" 2>/dev/null || true");
+                RootShell.run(clrGrace.toString(), Output.MAX, 8_000L);
+            }
             if (!restoreData && ctx != null) {
                 try {
                     LedgerIngestor.onTargetReinstalled(ctx, spec.id(), "0");
                 } catch (Throwable ignored) {
                 }
             }
-            return new OpResult(true, false, mode, "restored", snap);
+            return new OpResult(true, false, mode,
+                    browserCleaned ? "restored_browser_clean" : "restored", snap,
+                    identityRestored, restoredIso);
         } finally {
             RootShell.run("rm -f " + ShellQuote.quote(bypassPath), Output.MAX, 10_000L);
+        }
+    }
+
+    private static String probeSandboxRegionClue(TargetSpec spec) {
+        if (spec == null || !RootShell.rootReady()) {
+            return "";
+        }
+        String qCeInit = ShellQuote.quote("/proc/1/root/data/user/0/" + spec.packageName());
+        String qCe = ShellQuote.quote("/data/user/0/" + spec.packageName());
+        String cmd = "CE=" + qCeInit + "; [ -d \"$CE\" ] || CE=" + qCe + "; "
+                + "[ -d \"$CE\" ] || exit 0; "
+                + "grep -a -o 'name=\"storefrontCacheKey\">[^<]*<' \"$CE/shared_prefs/com_revenuecat_purchases_preferences.xml\" 2>/dev/null | head -n1; "
+                + "grep -a -o -E 'country_code_hint[\"'\\'':= ]+[A-Za-z]{2}' \"$CE\"/files/datastore/* \"$CE\"/shared_prefs/*.xml 2>/dev/null | head -n2";
+        String out = RootShell.run(cmd, 1024, 5_000L);
+        return com.walter.claudewilson.model.PersonaSnapshotCodec.detectSandboxRegionIso(out);
+    }
+
+    private static void writeSnapshotIdentity(Context ctx, TargetSpec spec, String snapshotId,
+                                              long firstInstallTime) {
+        try {
+            String user = Dashboard.activeUserId();
+            PersonaState ps = new PersonaState(ctx);
+            String iso = ps.regionIso(user);
+            java.util.Map<String, String> stateEntries = ps.exportIdentityEntries(user);
+            long effInstallTs = firstInstallTime > 0L ? firstInstallTime : ps.installTimeMs(user, spec.id());
+            if (effInstallTs > 0L) {
+                stateEntries.put("root_install_ts." + user + "." + spec.id(),
+                        String.valueOf(effInstallTs));
+            }
+            java.util.Map<String, String> regFields = RegionPersona.exportFields(ctx, user, iso);
+            if (stateEntries.isEmpty() && regFields.isEmpty()) {
+                return;
+            }
+            String body = com.walter.claudewilson.model.PersonaSnapshotCodec.format(
+                    user, iso, stateEntries, regFields);
+            String idPath = TargetVersionPolicy.snapshotIdentityPath(spec.id(), snapshotId);
+            String cmd = "printf %s " + ShellQuote.quote(body)
+                    + " > " + ShellQuote.quote(idPath)
+                    + " && chmod 600 " + ShellQuote.quote(idPath);
+            RootShell.run(cmd, Output.MAX, 10_000L);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Restores the account-bound identity layer ({@code persona_identity.txt}) saved with a full
+     * snapshot and clears stale {@code .lastip} baseline files so switching back to an account's
+     * prior region never triggers a false {@code IP_FLIP} kill. Returns restored ISO (may be empty)
+     * when applied, or {@code null} for legacy snapshots without an identity record.
+     */
+    private static String restoreSnapshotIdentity(Context ctx, TargetSpec spec,
+                                                  String snapshotId, String prevIso) {
+        try {
+            String idPath = TargetVersionPolicy.snapshotIdentityPath(spec.id(), snapshotId);
+            String raw = RootShell.run(
+                    "[ -f " + ShellQuote.quote(idPath) + " ] && cat " + ShellQuote.quote(idPath)
+                            + " 2>/dev/null || true",
+                    Output.MAX, 10_000L);
+            com.walter.claudewilson.model.PersonaSnapshotCodec.Parsed parsed =
+                    com.walter.claudewilson.model.PersonaSnapshotCodec.parse(raw);
+            if (!parsed.valid) {
+                return null;
+            }
+            String user = Dashboard.activeUserId();
+            java.util.Map<String, String> filtered =
+                    com.walter.claudewilson.model.PersonaSnapshotCodec.filterForRestore(parsed, user);
+            PersonaState ps = new PersonaState(ctx);
+            boolean applied = !filtered.isEmpty() && ps.restoreIdentityEntries(user, filtered);
+            if (!parsed.iso.isEmpty() && !parsed.regionFields.isEmpty()) {
+                RegionPersona.restoreFields(ctx, user, parsed.iso, parsed.regionFields);
+                applied = true;
+            }
+            if (!applied) {
+                return null;
+            }
+            // Clear stale .lastip baseline & arm short cross-region restore grace so idle polls
+            // do not prematurely lock the target while the user switches VPN nodes.
+            long nowMs = System.currentTimeMillis();
+            String normNewIso = com.walter.claudewilson.model.IpGuardPolicy.normalizeIso(parsed.iso);
+            String normPrevIso = com.walter.claudewilson.model.IpGuardPolicy.normalizeIso(prevIso);
+            String graceBody = normNewIso.isEmpty() ? ""
+                    : com.walter.claudewilson.model.IpGuardPolicy.formatRestoreGrace(
+                            normNewIso, nowMs + com.walter.claudewilson.model.IpGuardPolicy.RESTORE_GRACE_TTL_MS);
+            boolean crossRegion = !normNewIso.isEmpty() && !normNewIso.equals(normPrevIso);
+            StringBuilder sh = new StringBuilder();
+            sh.append("mkdir -p ").append(ShellQuote.quote(TargetVersionPolicy.LOCK_DIR))
+                    .append(" && chmod 755 ").append(ShellQuote.quote(TargetVersionPolicy.LOCK_DIR)).append("; ");
+            java.util.List<TargetSpec> group = new ArrayList<TargetSpec>();
+            group.add(spec);
+            group.addAll(com.walter.claudewilson.model.TargetRegistry.companions(spec));
+            for (TargetSpec t : group) {
+                sh.append("rm -f ").append(ShellQuote.quote(
+                        com.walter.claudewilson.model.IpGuardPolicy.lastTargetIpPath(t.id())))
+                        .append(" 2>/dev/null || true; ");
+                String gPath = com.walter.claudewilson.model.IpGuardPolicy.restoreGracePath(t.id());
+                if (!graceBody.isEmpty()) {
+                    sh.append("printf %s ").append(ShellQuote.quote(graceBody))
+                            .append(" > ").append(ShellQuote.quote(gPath))
+                            .append(" && chmod 644 ").append(ShellQuote.quote(gPath)).append("; ");
+                }
+            }
+            if (crossRegion && BodyguardStore.isLocked(ctx, spec.id())) {
+                String oldReason = BodyguardStore.lockReason(ctx, spec.id());
+                if (oldReason.isEmpty()
+                        || com.walter.claudewilson.model.IpGuardPolicy.isIpFlipSignal(oldReason)) {
+                    for (TargetSpec t : group) {
+                        sh.append("rm -f ")
+                                .append(ShellQuote.quote(TargetVersionPolicy.LOCK_DIR + "/" + t.id() + ".lock"))
+                                .append(' ')
+                                .append(ShellQuote.quote(com.walter.claudewilson.model.IpGuardPolicy.lockReasonPath(t.id())))
+                                .append(" && printf %s ").append(ShellQuote.quote(String.valueOf(nowMs)))
+                                .append(" > ").append(ShellQuote.quote(TargetVersionPolicy.LOCK_DIR + "/" + t.id() + ".unlock"))
+                                .append(" && chmod 644 ").append(ShellQuote.quote(TargetVersionPolicy.LOCK_DIR + "/" + t.id() + ".unlock"))
+                                .append("; ");
+                    }
+                    BodyguardStore.setLockedGroup(ctx, spec, false);
+                }
+            }
+            RootShell.run(sh.toString(), Output.MAX, 10_000L);
+            return parsed.iso;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -441,10 +726,19 @@ final class TargetVersionStore {
     static final class VersionInfo {
         final String versionName;
         final long versionCode;
+        final long lastUpdateTime;
+        final long firstInstallTime;
 
-        VersionInfo(String versionName, long versionCode) {
+        VersionInfo(String versionName, long versionCode, long lastUpdateTime) {
+            this(versionName, versionCode, lastUpdateTime, 0L);
+        }
+
+        VersionInfo(String versionName, long versionCode, long lastUpdateTime,
+                    long firstInstallTime) {
             this.versionName = versionName == null ? "" : versionName;
             this.versionCode = versionCode;
+            this.lastUpdateTime = lastUpdateTime;
+            this.firstInstallTime = Math.max(0L, firstInstallTime);
         }
     }
 
@@ -458,7 +752,9 @@ final class TargetVersionStore {
                 if (pi != null) {
                     return new VersionInfo(
                             pi.versionName == null ? "" : pi.versionName,
-                            pi.getLongVersionCode());
+                            pi.getLongVersionCode(),
+                            pi.lastUpdateTime,
+                            pi.firstInstallTime);
                 }
             } catch (PackageManager.NameNotFoundException ignored) {
                 return null;
@@ -487,7 +783,7 @@ final class TargetVersionStore {
                 }
             }
             if (vc > 0L) {
-                return new VersionInfo(vn, vc);
+                return new VersionInfo(vn, vc, 0L);
             }
         }
         return null;

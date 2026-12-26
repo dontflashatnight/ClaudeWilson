@@ -38,7 +38,7 @@ final class Targets {
     static void init(Context context) {
         Context app = context.getApplicationContext();
         SharedPreferences prefs = app.getSharedPreferences(PREFS, 0);
-        selected = TargetRegistry.byId(prefs.getString(KEY, null));
+        selected = TargetRegistry.primaryOf(TargetRegistry.byId(prefs.getString(KEY, null)));
         baselines = loadBaselines(app);
     }
 
@@ -61,12 +61,13 @@ final class Targets {
     }
 
     static void select(Context context, TargetSpec spec) {
-        if (spec == null || spec == selected) {
+        TargetSpec target = TargetRegistry.primaryOf(spec);
+        if (target == null || target == selected) {
             return;
         }
-        selected = spec;
+        selected = target;
         context.getApplicationContext().getSharedPreferences(PREFS, 0)
-                .edit().putString(KEY, spec.id()).apply();
+                .edit().putString(KEY, target.id()).apply();
     }
 
     static State state(TargetSpec spec) {

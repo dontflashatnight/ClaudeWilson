@@ -9,6 +9,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -363,14 +364,38 @@ final class TelemetryHooks {
         RootArtifactHooks.enterInternal();
         try {
             File spool = new File(TelemetryRingCodec.spoolPath(activeTargetId));
-            // Never create the file from untrusted_app (only append to the root-provisioned spool)
-            // and never exceed MAX_SPOOL_BYTES.
-            if (!spool.isFile() || spool.length() >= TelemetryRingCodec.MAX_SPOOL_BYTES) {
+            // Never create the file from untrusted_app (only write to the root-provisioned spool).
+            if (!spool.isFile()) {
                 spoolBackoffUntilMs = now + 5000L;
                 return;
             }
-            try (FileOutputStream out = new FileOutputStream(spool, true)) {
-                out.write(bytes);
+            long curLen = spool.length();
+            if (curLen + bytes.length > TelemetryRingCodec.MAX_SPOOL_BYTES) {
+                // True in-place ring rotation: keeps newest newline-aligned tail + new batch
+                // while preserving inode, UID 0600 ownership, and SELinux MCS label.
+                try (RandomAccessFile raf = new RandomAccessFile(spool, "rw")) {
+                    long len = raf.length();
+                    int readLen = (int) Math.min(len,
+                            (long) TelemetryRingCodec.SPOOL_ROTATE_KEEP_BYTES + 4096L);
+                    byte[] tailBuf = new byte[readLen];
+                    if (readLen > 0) {
+                        raf.seek(len - readLen);
+                        raf.readFully(tailBuf);
+                    }
+                    byte[] rotated = TelemetryRingCodec.compactSpoolTail(
+                            tailBuf, bytes,
+                            TelemetryRingCodec.MAX_SPOOL_BYTES,
+                            TelemetryRingCodec.SPOOL_ROTATE_KEEP_BYTES);
+                    raf.seek(0L);
+                    if (rotated.length > 0) {
+                        raf.write(rotated);
+                    }
+                    raf.setLength(rotated.length);
+                }
+            } else {
+                try (FileOutputStream out = new FileOutputStream(spool, true)) {
+                    out.write(bytes);
+                }
             }
         } catch (Throwable t) {
             // Back off 10s if spool is temporarily unavailable/unlabeled; zero crash, zero log spam.

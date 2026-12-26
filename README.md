@@ -4,9 +4,9 @@
 
 # ClaudeWilson
 
-**Claude / ChatGPT Android 环境对齐与风控观测工作台（Android 13–17）**
+**Android 13–17 端 Claude（含 Duet）/ ChatGPT 离线环境对齐、账号容器与风控观测工作台**
 
-ClaudeWilson 是一个离线、可逆的 Android 环境对齐与观测工作台：在打开 Claude / ChatGPT 前提供门禁校验，一键对齐地区、SIM、语言、时区、GPS、机型与默认关闭的 IPv6 防回弹，隐匿现代代理内核痕迹；同时以进程保镖拦截越界采集、只读汇总目标暂存诊断报表——能对齐的整套生效且不重启秒还原，改不了的服务端边界明确标出。
+ClaudeWilson 是一个纯离线（零 `INTERNET` 权限）、可逆的 Android 环境对齐与观测工具，覆盖移动端 **Claude（含伴生包 Duet）** 与 **ChatGPT**，提供 100+ 地区人设一键对齐与不重启还原、100 槽位账号容器免清直切与封号重生、改机型 TEE / StrongBox Level 2 硬件证明离线校验导入、0ms IP 守卫断网熔断、现代代理内核隐身、内置包可见性隐藏与本地 SQLite 客观诊断台账。
 
 <p align="center">
   <a href="README.md"><b>简体中文</b></a> ·
@@ -37,7 +37,7 @@ ClaudeWilson 是一个离线、可逆的 Android 环境对齐与观测工作台�
 - [界面怎么读](#界面怎么读)
 - [地区切换与恢复](#地区切换与恢复)
 - [网络检查](#网络检查)
-- [数据清理与本地身份](#数据清理与本地身份)
+- [数据清理、账号容器与封号重生](#数据清理账号容器与封号重生)
 - [常见问题](#常见问题)
 - [隐私与边界](#隐私与边界)
 - [Community](#community)
@@ -168,13 +168,13 @@ Shizuku 第一次使用：在 Shizuku 应用里允许 ClaudeWilson；如果顶�
 
 从上到下是固定的顺序：
 
-1. **目标切换 & 飞行前门禁（Preflight Bar）**：顶部在 **Claude** / **ChatGPT** 之间切换（仅切诊断对象，不启动目标）；门禁条即时给出 `就绪`、`安全运行中` 或 `禁止启动 · N 项阻断`（处于禁区/漂移/泄露态时阻断）。
-2. **人设空间（6 宫格工作台）**：内置 100+ 地区一键切换与 `✕` 还原，集中管理 **SIM 与网络**、**语言与时区**、**GPS 定位地图**、**Wi‑Fi / BLE / 传感器拟态**、**设备机型与 IPv6 策略**（默认持久关闭 + 内核 `ip -6 monitor` 零轮询防回弹看门狗）、**商店与账号边界**；点任意卡片呼出底部配置抽屉。
-3. **网络检测 & 现代代理内核隐身**：Shell 侧一键探测 VPN、出口地区/ASN、住宅/机房线路、DNS（Fake-IP / TProxy / 私有 DNS 绕过）、IPv6 泄露、UDP/QUIC 一致性与目标 UID 路由；进程内通过内核 `tun_flags` + `POINTOPOINT` 自动隐藏隧道接口，并泛化改写 `LinkProperties` IPv4/DNS/MTU/路由、`VpnTransportInfo`、`NET_CAPABILITY_NOT_VPN` 与 `NetworkInfo`，兼容 `sing-box (SFA)`、`mihomo / FlClash`、`v2rayNG / Xray`、`NekoBox`、`Surfboard`、`WireGuard / AmneziaWG`、`Tailscale`、`WARP`、`NetProxy` 等现代代理内核。
-4. **应用可见性（HMA 预设）& 分档数据清理**：按分组（Root 管理器 / 现代代理客户端 / 环境探测器 / 第三方 ROM 包）隐藏敏感包名并自动保活 OAuth 与 Play Billing；数据清理支持轻量清缓存与全用户深度重置。
+1. **目标切换、顶部「向导」与飞行前门禁（Preflight Bar）**：顶部在 **Claude**（含伴生包 **Duet** 状态子行）/ **ChatGPT** 之间切换（仅切诊断对象，不启动目标）；点顶部「向导」可按「新号 / 现号 / 封号重生」三种场景快速跳转入口；门禁条即时给出 `就绪`、`安全运行中` 或 `禁止启动 · N 项阻断`。
+2. **人设空间（6 宫格工作台 + 硬件证明 Key）**：内置 100+ 地区与 2025–2026 Android 15/16 旗舰机型库，支持一键切换与 `✕` 不重启还原，集中管理 **SIM 与网络**、**语言与时区**、**GPS 定位地图**、**Wi-Fi / BLE / 传感器动态噪声拟态（SHA-256 前向安全）**、**设备机型 / IPv6 策略 / 硬件证明 Key**（在「机型 → 硬件证明 Key」支持离线校验并导入 `keybox.xml`，自动同步分区属性、`security_patch.txt` 与重签进程存活检测）、**商店与账号边界**。
+3. **网络检测、0ms IP 守卫 & 现代代理内核隐身**：Shell 侧按目标域名分流探测出口（`claude.ai` / `anthropic.com` / `chatgpt.com` / `openai.com`）、住宅/机房线路、DNS、IPv6 泄露、UDP/STUN 与目标 UID 路由；内置常驻 `IpGuardDaemon`（防旧 HTTP keep-alive 连接与 DNS 缓存复用），断网/切区/掉直连时 0ms 下发 `iptables` 阻断；进程内自动隐藏现代代理 TUN 网卡并泛化改写 `LinkProperties`、`VpnTransportInfo`、`NET_CAPABILITY_NOT_VPN` 与 `NetworkInfo`，兼容 `sing-box (SFA)`、`mihomo / FlClash`、`v2rayNG / Xray`、`NekoBox`、`Surfboard`、`WireGuard / AmneziaWG`、`Tailscale`、`WARP`、`NetProxy` 等内核。
+4. **内置应用隐身、账号容器与数据清理**：内置敏感包可见性隐藏（无需额外安装 HMA-OSS，自动保活 OAuth 与 Play Billing）；「版本备份与锁定」提供零重启 Play 4 库更新锁与 100 槽位本地账号容器（同包保存 Claude + Duet、人设、网络与撒盐 ID，支持备注置顶、免先清理多号直切）；「数据清理」支持多用户沙盒深度清理与多浏览器（Chromium / Gecko）目标域名 Cookie/WebStorage 定向清理。
 5. **目标视角（保镖 / 报表 / 6 维诊断）**：
-   - **保镖（Bodyguard）**：提供 `OFF` / `OBSERVE`（仅记录观察）/ `BLOCK_KILL`（强阻断熔断）三档。开启 `BLOCK_KILL` 后，若未对齐人设误点目标、或目标新版读取基线外陌生采集信号，保镖直接强杀并锁定目标进程，防止真实设备信息发出；内置可搜索的已审计基线（Claude 167 项 / ChatGPT 154 项）、可逆用户白名单与 6 门禁校验。
-   - **报表（Ledger）**：只读提取目标暂存区（Sentry breadcrumbs/tags/envelopes、Datadog `last_view_event`、Bootstrap / Model / Statsig 缓存）与保镖 HTTP 响应记录，结构化落盘至本地 SQLite `ledger.db` 并自动比对历史上传漂移，支持折叠查看与一键导出 Markdown 报表（零目标目录残留）。
+   - **保镖（Bodyguard）**：提供 `OFF` / `OBSERVE`（仅记录观察）/ `BLOCK_KILL`（强阻断熔断）三档，内置混淆版 LSPosed（Irena / JingMatrix）严格同包帧归因防误杀；覆盖最新已审计基线（Claude `v1.261224.19` 224 项 / Duet `v1.261223.17` 184 项 / ChatGPT `v1.2026.349` 250 项）、可逆用户白名单与多门禁校验。
+   - **报表（Ledger）**：只读提取目标暂存区（Sentry / Datadog / Bootstrap / Model / Statsig 缓存）与保镖事件，落盘本地 SQLite `ledger.db` 客观台账（与当前人设解耦），支持折叠查看与一键导出 Markdown 报表（零目标目录残留）。
    - **诊断（6 维健康矩阵）**：按隐身 / 完整性 / 网络定位 / 身份链 / 账号会话 / 权限传感 6 个维度汇总观测项与底层验证结果。
 
 标题右边的小眼睛会遮住敏感值（AID、SIM、机型、指纹、IP、账号标识）。它只影响显示，不影响写入和判定。
@@ -239,7 +239,7 @@ Shizuku 第一次使用：在 Shizuku 应用里允许 ClaudeWilson；如果顶�
 - **线路**：住宅 IP 还是机房 IP；
 - **DNS**：国外域名是否走 fake-ip；
 - **IPv6**：是否有外部 IPv6 泄漏；
-- **UDP**：STUN / UDP 出口是否和 TCP 一致；
+- **UDP**：通过 STUN 比较 UDP 与 TCP 出口。DNS 回退仅供参考，无法判断时显示「出口未知」；
 - **节点**：目标域名是否命中代理规则；
 - **常开 VPN**：系统设置里的 always-on 状态。
 
@@ -251,22 +251,31 @@ Shizuku 第一次使用：在 Shizuku 应用里允许 ClaudeWilson；如果顶�
 - IP 出口和地区不一致，说明节点不在目标地区。换节点，或把地区改成节点所在国家。
 - `DNS unread` 表示某个域名解析失败，不等于泄漏；再 scan 一次，持续失败就检查 VPN 的 DNS。
 
-## 数据清理与本地身份
+## 数据清理、账号容器与封号重生
 
-### 清除数据
+### 清除数据与封号重生
 
-“数据清理 → 清除数据”会：
+“数据清理 → 清理”会：
 
-- 先扫描目标在当前设备各用户下的内部/外部目录，并在确认框里列出真实路径；
-- 停止目标；
-- 对每个安装了该目标的用户执行 `pm clear`；
-- 删除外部 `Android/data`、`media`、`obb` 目录；
-- 回读残留文件数，确认清干净才报成功。
+- 先扫描目标在当前设备各用户下的内部/外部沙盒体积与浏览器命中的目标域名 Cookie/WebStorage，并在确认框里列出真实路径；
+- 停止目标及伴生包（Duet），执行 `pm clear`（含系统 Keystore2 密钥重置）并删除外部 `Android/data`、`media`、`obb` 目录；
+- 勾选浏览器项时，定向清理多款 Chromium / Gecko 浏览器中仅属于目标域名（`claude.ai` / `chatgpt.com`）的 Cookie 与 WebStorage，**不动其他网站登录态与 Google Play 服务**；
+- 自动重新撒盐生成全新的软件指纹与 Android ID，并回读残留确认归零。
 
-需要特权通道；root 最稳，Shizuku 下 `pm clear` 可能被系统拒绝，应用会如实报失败。
-它不会动 Google Play 服务、Play 商店和浏览器。浏览器里的 claude.ai / chatgpt.com 站点数据需要你在浏览器内自行清理。
+**封号重生独立流程**（从零建新号，切勿恢复被封号旧快照）：
 
-**这是破坏性操作，没有自动备份。** 清完后目标通常需要重新登录。
+1. 进入「数据清理」执行一键清理重撒盐；
+2. 在代理软件切换干净的新地区/新 IP 节点，确认 IP 守卫状态通过；
+3. 普通单次封号通常不改机型、直用本机原厂 TEE 即可重开；若同设备多次触发强风控或曾改过机型，再进入「机型 → 硬件证明 Key」切换新机型人设并配齐 `TEESimulator-RS` 与有效 `keybox.xml` / 自签发组件（如 `Duck-ToolBox`、`rkp-mini`、`TeeForge-CD`）；
+4. 使用全新凭据登录新号并稳定后，到「版本备份与锁定」点「备份当前版本」并备注置顶。
+
+### 账号容器备份与多账号直切
+
+在目标卡片点版本入口进入「版本备份与锁定」，每个目标支持最多 **100 槽位**本地快照（同包保存 APK、CE/DE/Ext 沙盒、伴生包 Duet、人设空间、网络设置与撒盐 ID），并支持零重启禁止 Play 更新：
+
+1. **建容器**：账号 A 登录稳定后点「备份当前版本」，通过「备注」与「置顶」做好标记和防误删保护（空数据会自动弹出二次提醒）。
+2. **多账号日常直切（免先清理）**：先为当前账号 B 补一次备份（防丢最新记录），直接在快照列表对账号 A 点「恢复（含数据）」——系统自动原子覆写沙盒、同步隔离伴生包、清洗浏览器目标域名 Cookie 并还原 A 的人设与撒盐 ID；随后切到 A 对应的代理地区节点即可打开。
+3. **切号勿先点数据清理**：数据清理会执行 `pm clear` 清空系统 Keystore2 密钥，导致同版本恢复后的本地加密登录态失效；仅首次建新号或封号重生时才需要先清理。
 
 ### 重置本地身份
 
@@ -359,21 +368,24 @@ app/src/com/walter/claudewilson/
 ├── PersonaPanel.java            6 宫格人设工作台、地区写入、IPv6 策略同步
 ├── PersonaEditSheets.java       机型 / SIM / GPS 地图 / IPv6 底部配置抽屉
 ├── NetworkPanel.java            网络检测卡与一键修复
-├── DataCleanPanel.java          分档数据清理 UI（配合 DataClean.java）
-├── AppVisibilitySheet.java      应用可见性（HMA 预设分组）
+├── DataCleanPanel.java          数据清理 UI（配合 DataClean.java 多浏览器域级清洗）
+├── VersionGuardSheet.java       零重启版本锁与 100 槽位账号容器（配合 TargetVersionStore / PlayStoreLockHelper）
+├── KeyboxSheets.java            离线 keybox.xml 校验导入与重签模块状态（配合 TrickyStoreSync）
+├── AppVisibilitySheet.java      内置应用可见性隐藏（保活 OAuth / Play Billing）
 ├── TargetViewPanel.java         目标视角、HTTP 响应与 5 维暂存诊断报表
-├── LedgerDb.java / LedgerIngestor.java  SQLite v2 诊断与上报台账
+├── Bridge.java / IpGuardDaemon.java / ShellNetworkProbe.java  常驻 0ms IP 守卫与分流探测
+├── LedgerDb.java / LedgerIngestor.java  SQLite v2 诊断与客观上报台账
 ├── RegionActions.java           baseline 快照、订阅、恢复
 ├── EnvSession.java              地区事务状态（phase/token/baseline）
 ├── RootShell.java / ShizukuShell.java   root / Shizuku 统一命令通道
-├── SystemBuild.java             构建属性与运营商属性脚本
-├── model/                       纯数据与纯规则（62 个文件，零 android.*）
+├── SystemBuild.java             构建属性、分区属性与 attestation 属性脚本
+├── model/                       纯数据与纯规则（72 个文件，零 android.*）
 ├── rule/                        纯规则 probe（36 个文件）
 ├── platform/                    唯一设备采集层（5 个文件）
-└── hook/                        Vector 模块与原生隐匿桥接（21 个文件）
+└── hook/                        Vector 模块、更新锁与原生隐匿桥接（22 个文件）
 app/jni/
 └── cwpersona.c                  ARM64 16KB BTI/PAC 原生隐匿库（libcwpersona.so）
-tools/target_watch/              构建与自测依赖的基线与覆盖率注册表（3 个 JSON）
+tools/target_watch/              基线、覆盖率注册表、术语表与门禁元数据（7 个 JSON）
 docs/index.html                  GitHub Pages 交互式在线 UX 体验官网
 ```
 
@@ -518,7 +530,7 @@ cd app
 python test.py
 ```
 
-测试覆盖 model / rule / 状态机 / 现代代理规则 / 诊断解析 / shell 命令构造，不依赖设备。当前 837 项断言（数字随版本变化）。
+测试覆盖 model / rule / 状态机 / 现代代理规则 / 账号容器 / 硬件证明校验 / 混淆版 LSPosed 帧归因 / 诊断解析 / shell 命令构造，不依赖设备。当前 1,007 项断言（数字随版本变化）。
 
 安装：
 
@@ -546,11 +558,14 @@ adb install -r app/out/build-*/ClaudeWilson.apk
 ## 已知边界
 
 - Play Integrity verdict、hCaptcha、Codex 设备密钥、账号图谱、服务端风控：**服务端量**，本地改不了。
-- TEE / StrongBox / 硬件 attestation：只能观测，不能伪造。
+- TEE / StrongBox 硬件证明：不改机型时走本机原厂硬件 TEE；改机型需配合外部重签模块（主推 `TEESimulator-RS`）及自签发模块（如 `Duck-ToolBox` / `rkp-mini` / `TeeForge-CD`）或有效 `keybox.xml`，ClaudeWilson 仅负责离线校验导入与分区/补丁属性对齐，不伪造服务端根证书。
+- 目标内相机拍照与 EXIF：当前版本尚未对 `Camera2` 或图片 `EXIF`（真实相机型号/时区/GPS）做自动剥离，改机型或跨区使用时建议关闭相机位置标签与水印并优先使用截图。
+- Termux 内直接运行的 Claude CLI：`com.termux` 属于独立 UID 与原生 Linux/Node.js 进程，当前版本 IP 守卫与 LSPosed Hook 仅覆盖已注册 Android 目标包，不接管 Termux 进程；在 Termux 跑 CLI 请在系统设置开启「始终开启 VPN + 阻止无 VPN 连接」并手动对齐 `TZ`/`LANG`。
 - 直接内联汇编 `svc #0` raw syscall 与 native `posix_spawn`：用户态 PLT/GOT hook 覆盖不到（常规 libc `open`/`openat`/`fopen`/`getifaddrs`/`dl_iterate_phdr`/`__system_property_*` 已由 `libcwpersona.so` 覆盖）。
 - `/system/bin/su` 仍在磁盘：KernelSU direct-su 架构；目标进程内隐藏不等于磁盘不存在。
 - 关闭地区恢复的是**第一次 apply 的 baseline**，不是“上一个地区”，也不是出厂设置。
 - 换地区会丢弃当前空间的手动 SIM 覆盖；apply 失败时这些覆盖不会自动恢复。
+- 老用户跨版本覆盖安装后建议**软重启**使新版模块完全生效。
 
 ## Community
 

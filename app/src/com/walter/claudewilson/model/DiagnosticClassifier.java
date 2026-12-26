@@ -101,13 +101,14 @@ public final class DiagnosticClassifier {
             buckets.put(dim, new ArrayList<Entry>());
         }
         if (model != null) {
+            CheckItem keystoreModule = model.item("integrity.keystore_module");
             for (String channel : model.channels()) {
                 for (CheckItem item : model.items(channel)) {
                     if (item == null || EXCLUDED_IDS.contains(item.id())) {
                         continue;
                     }
                     String dim = dimensionFor(item);
-                    String st = statusFor(item, dim);
+                    String st = statusFor(item, dim, keystoreModule);
                     boolean isId = isIdentityItem(item);
                     buckets.get(dim).add(new Entry(item, dim, st, isId));
                 }
@@ -158,7 +159,8 @@ public final class DiagnosticClassifier {
                 || "target.data.country_hint".equals(id)) {
             return DIM_ACCOUNT;
         }
-        if ("permission".equals(ch) || "target.state".equals(id) || "target.version".equals(id)) {
+        if ("permission".equals(ch) || "target.state".equals(id) || "target.version".equals(id)
+                || "target.companion_duet".equals(id)) {
             return DIM_PERMS;
         }
         return DIM_STEALTH;
@@ -166,7 +168,8 @@ public final class DiagnosticClassifier {
 
     public static boolean isIdentityItem(CheckItem item) {
         String id = item.id();
-        if ("sdk.datadog.play_country".equals(id) || "sdk.statsig.locale".equals(id)) {
+        if ("sdk.datadog.play_country".equals(id) || "sdk.statsig.locale".equals(id)
+                || "sdk.revenuecat.storefront".equals(id) || "sdk.datadog.rum_switch".equals(id)) {
             return false;
         }
         return "identity".equals(item.channel())
@@ -175,10 +178,61 @@ public final class DiagnosticClassifier {
                 || "account.local_handle".equals(id);
     }
 
-    private static String statusFor(CheckItem item, String dim) {
+    private static boolean isT2KeystoreReady(CheckItem km) {
+        if (km == null || !km.isRead()) {
+            return false;
+        }
+        String v = km.value() == null ? "" : km.value().toLowerCase(Locale.ROOT);
+        if (v.contains("module=none") || v.contains("daemon=dead")
+                || v.contains("daemon-stopped") || !v.contains("keybox=present")) {
+            return false;
+        }
+        if (!(v.contains("claude=gen") || v.contains("teesim_cfg=present"))) {
+            return false;
+        }
+        return !isT2KeyboxInvalid(km);
+    }
+
+    private static boolean isT2KeyboxInvalid(CheckItem km) {
+        if (km == null || !km.isRead()) {
+            return false;
+        }
+        String v = km.value() == null ? "" : km.value().toLowerCase(Locale.ROOT);
+        if (v.contains("native-tee-direct")) {
+            return false;
+        }
+        return v.contains("keybox-expired") || v.contains("kb_state=expired")
+                || v.contains("keybox-aosp-sw") || v.contains("kb_state=aosp-sw");
+    }
+
+    private static boolean isT2MismatchRisk(CheckItem km) {
+        if (km == null || !km.isRead()) {
+            return false;
+        }
+        String v = km.value() == null ? "" : km.value().toLowerCase(Locale.ROOT);
+        return v.contains("tier2-mismatch-risk");
+    }
+
+    private static String statusFor(CheckItem item, String dim, CheckItem keystoreModule) {
+        String id = item.id();
         CheckItem.Verdict v = item.verdict();
         if (v == CheckItem.Verdict.CONFLICT) {
             return ST_RISK;
+        }
+        // Play Integrity token/verdict is dynamically resolved by intact native TEE or v1.0.32
+        // TEE Level 2 self-issued/imported valid keybox; only remains a boundary when uncovered.
+        if ("integrity.play_token".equals(id) || "integrity.verdict".equals(id)) {
+            if (keystoreModule != null && keystoreModule.isRead()) {
+                String kmv = keystoreModule.value() == null ? ""
+                        : keystoreModule.value().toLowerCase(Locale.ROOT);
+                if (kmv.contains("native-tee-direct") || isT2KeystoreReady(keystoreModule)) {
+                    return ST_OK;
+                }
+                if (isT2KeyboxInvalid(keystoreModule)) {
+                    return ST_RISK;
+                }
+            }
+            return ST_BOUNDARY;
         }
         if (v == CheckItem.Verdict.BOUNDARY
                 || item.writable() == CheckItem.Writable.BOUNDARY
@@ -190,24 +244,109 @@ public final class DiagnosticClassifier {
         if (!item.isRead()) {
             return ST_SILENT;
         }
+        String val = item.value() == null ? "" : item.value().toLowerCase(Locale.ROOT);
         // Evaluate real risk/warning conditions even on stopped-process snapshots so genuine root
         // leaks are never masked when the target stops.
         if (DIM_STEALTH.equals(dim)) {
-            String val = item.value() == null ? "" : item.value().toLowerCase(Locale.ROOT);
-            if ((item.id().startsWith("target.su.") && !val.startsWith("0/") && !"clean".equals(val))
-                    || ("system.build_tags".equals(item.id()) && !val.contains("release-keys"))) {
+            if ((id.startsWith("target.su.") && !val.startsWith("0/") && !"clean".equals(val))
+                    || ("system.build_tags".equals(id) && !val.contains("release-keys"))) {
                 return ST_RISK;
             }
         }
-        if (DIM_INTEGRITY.equals(dim) && "integrity.keystore_module".equals(item.id())) {
-            String val = item.value() == null ? "" : item.value().toLowerCase(Locale.ROOT);
-            if (val.contains("tier2-mismatch-risk")) {
+        if (DIM_INTEGRITY.equals(dim)) {
+            if ("integrity.keystore_module".equals(id)) {
+                if (val.contains("native-tee-direct")) {
+                    return ST_OK;
+                }
+                if (val.contains("daemon-stopped") || val.contains("daemon=dead")) {
+                    return ST_WARN;
+                }
+                if (val.contains("keybox-expired") || val.contains("kb_state=expired")
+                        || val.contains("keybox-aosp-sw") || val.contains("kb_state=aosp-sw")) {
+                    return ST_RISK;
+                }
+                if (val.contains("tier2-mismatch-risk") || val.contains("keybox-expiring-soon")
+                        || val.contains("kb_state=expiring") || val.contains("keybox=absent")
+                        || val.contains("keybox=missing")) {
+                    return ST_WARN;
+                }
+                return ST_OK;
+            }
+            if ("integrity.boot".equals(id)) {
+                boolean nativeGreen = val.contains("vbstate=green")
+                        && !val.contains("flash.locked=0")
+                        && !val.contains("device_state=unlocked");
+                if (nativeGreen || isT2KeystoreReady(keystoreModule)) {
+                    return ST_OK;
+                }
+                if (isT2KeyboxInvalid(keystoreModule)) {
+                    return ST_RISK;
+                }
+                return ST_WARN;
+            }
+            if ("integrity.attestation".equals(id)) {
+                if ("unavailable".equals(val)) {
+                    return isT2KeystoreReady(keystoreModule) ? ST_OK : ST_BOUNDARY;
+                }
+                if (isT2KeyboxInvalid(keystoreModule)) {
+                    return ST_RISK;
+                }
+                if (isT2KeystoreReady(keystoreModule)) {
+                    return ST_OK;
+                }
+                if (isT2MismatchRisk(keystoreModule)) {
+                    return ST_WARN;
+                }
+                boolean nativeVerified = (val.contains("boot=0") || val.contains("boot=verified"))
+                        && val.contains("locked=true");
+                return nativeVerified ? ST_OK : ST_WARN;
+            }
+            if ("integrity.selinux".equals(id)) {
+                if (val.contains("permissive") || "0".equals(val.trim())) {
+                    return ST_RISK;
+                }
+                if (val.contains("enforcing") || "1".equals(val.trim())) {
+                    return ST_OK;
+                }
+                return ST_WARN;
+            }
+            if ("integrity.strongbox".equals(id)) {
+                return "absent".equals(val.trim()) ? ST_BOUNDARY : ST_OK;
+            }
+            if ("integrity.play_store".equals(id) || "integrity.gms".equals(id)) {
+                return "present".equals(val.trim()) ? ST_OK : ST_WARN;
+            }
+            if ("integrity.tls".equals(id)) {
+                return "exposed".equals(val.trim()) ? ST_BOUNDARY : ST_OK;
+            }
+            if ("integrity.installer".equals(id)) {
+                return ST_OK;
+            }
+        }
+        if (DIM_NETLOC.equals(dim)) {
+            if ("location.mock".equals(id) && "mock".equals(val.trim())) {
+                return ST_RISK;
+            }
+            if ("location.appops".equals(id)
+                    && (val.contains("=allow") || val.contains("=foreground"))) {
                 return ST_WARN;
             }
         }
-        if (DIM_PERMS.equals(dim) && item.id().startsWith("permission.")) {
-            String val = item.value() == null ? "" : item.value().toLowerCase(Locale.ROOT);
-            if (val.contains("granted") || val.contains("allow")) {
+        if (DIM_IDENTITY.equals(dim)) {
+            if ("sdk.revenuecat.storefront".equals(id)) {
+                String c = val.trim();
+                if ("cn".equals(c) || "hk".equals(c) || "mo".equals(c) || "ru".equals(c)
+                        || "by".equals(c) || "kp".equals(c) || "ir".equals(c) || "cu".equals(c)) {
+                    return ST_WARN;
+                }
+            }
+        }
+        if (DIM_PERMS.equals(dim) && id.startsWith("permission.")) {
+            // DETECT_SCREEN_CAPTURE is an Android 14+ install-time normal permission
+            // automatically granted to every declaring app; it does not record the screen.
+            if (!"permission.screen_capture".equals(id)
+                    && (val.contains("granted") || val.contains("allow")
+                            || val.contains("approximate"))) {
                 return ST_WARN;
             }
         }

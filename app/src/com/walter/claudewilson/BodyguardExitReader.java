@@ -132,8 +132,11 @@ final class BodyguardExitReader {
                 if (com.walter.claudewilson.model.BodyguardPolicy.shouldLockFromHarvestedKill(
                         killMode, ev.action, ts, sawLockLine, unlockTs)) {
                     lockedNowByEvent = true;
-                    BodyguardStore.setLocked(context, spec.id(), true);
+                    BodyguardStore.setLockedGroup(context, spec, true);
                     BodyguardStore.setLockReason(context, spec.id(), ev.signalKey);
+                    for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+                        BodyguardStore.setLockReason(context, comp.id(), ev.signalKey);
+                    }
                     // GATE_IP_FLIP kills are already enforced synchronously by root IpGuardDaemon;
                     // re-running syncBodyguardLock here races with autoUnlockIpLock() on fast recovery.
                     if (!com.walter.claudewilson.model.BodyguardPolicy.GATE_IP_FLIP.equals(ev.gate)) {

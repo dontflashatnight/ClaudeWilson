@@ -936,19 +936,22 @@
     },
     "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setAttestationChallenge": {
       "category": "integrity",
-      "status": "DEAD_BOUNDARY",
+      "status": "T2_EXTERNAL_SYNC",
       "owner_files": [
+        "app/src/com/walter/claudewilson/TrickyStoreSync.java",
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
         "app/src/com/walter/claudewilson/platform/Attest.java"
       ],
-      "notes": "Hardware TEE Keystore attestation (HANDOFF §4)"
+      "notes": "T2 system-layer sync: local KeyAttestation OID verification + TrickyStore/TEESimulator target.txt & external RKP module health monitoring (v1.0.32)"
     },
     "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setIsStrongBoxBacked": {
       "category": "integrity",
-      "status": "DEAD_BOUNDARY",
+      "status": "T2_EXTERNAL_SYNC",
       "owner_files": [
+        "app/src/com/walter/claudewilson/TrickyStoreSync.java",
         "app/src/com/walter/claudewilson/platform/Attest.java"
       ],
-      "notes": "Hardware StrongBox backing (HANDOFF §4)"
+      "notes": "T2 system-layer sync: StrongBox leaf-cert re-signing backed by external KSU TrickyStore/TEESimulator + RKP module (v1.0.32)"
     },
     "native:__system_property_get": {
       "category": "native",
@@ -1432,9 +1435,12 @@
     },
     "native:uname": {
       "category": "native",
-      "status": "IGNORED_NOISE",
-      "owner_files": [],
-      "notes": "libsentry.so upstream sentry-native crash context uname"
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c",
+        "app/src/com/walter/claudewilson/hook/NativeHooks.java"
+      ],
+      "notes": "Native cw_uname inline hook strips -ksu/-kernelsu/-sukisu/-magisk/-lineage/-dirty kernel suffixes (v1.0.32)"
     },
     "path:/proc/cpuinfo": {
       "category": "path",
@@ -1444,15 +1450,21 @@
     },
     "prop:ro.build.changelist": {
       "category": "prop",
-      "status": "IGNORED_NOISE",
-      "owner_files": [],
-      "notes": "libvoice_io.so Google Oboe QuirksManager ro.build.changelist"
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ],
+      "notes": "libvoice_io.so Oboe QuirksManager reads ro.build.changelist; aligned to spoofed VERSION.INCREMENTAL in Java + Native when model spoofing is active (v1.0.32)"
     },
     "prop:ro.hardware.chipname": {
       "category": "prop",
-      "status": "IGNORED_NOISE",
-      "owner_files": [],
-      "notes": "libvoice_io.so Google Oboe QuirksManager ro.hardware.chipname"
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ],
+      "notes": "libvoice_io.so Oboe QuirksManager reads ro.hardware.chipname; aligned to spoofed ro.soc.model in Java + Native when model spoofing is active (v1.0.32 Round-2 RSI)"
     },
     "api:Landroid/os/Build;->SOC_MANUFACTURER": {
       "category": "build",
@@ -1748,19 +1760,21 @@
     },
     "sdk:play_integrity": {
       "category": "integrity",
-      "status": "DEAD_BOUNDARY",
+      "status": "T2_EXTERNAL_SYNC",
       "owner_files": [
+        "app/src/com/walter/claudewilson/TrickyStoreSync.java",
+        "app/src/com/walter/claudewilson/platform/Attest.java",
         "app/src/com/walter/claudewilson/rule/IntegrityVerdictProbe.java"
       ],
-      "notes": "Server/TEE Play Integrity verdict"
+      "notes": "Play Integrity verdict backed by v1.0.32 TEE Level 2 self-issued/imported keybox & TrickyStore/TEESimulator system-layer sync"
     },
     "sdk:play_billing": {
       "category": "account",
-      "status": "DEAD_BOUNDARY",
+      "status": "DIAGNOSTIC_ONLY",
       "owner_files": [
         "app/src/com/walter/claudewilson/BillingRegion.java"
       ],
-      "notes": "Google account payment country (read-only diagnosis)"
+      "notes": "Google Play account payment profile country (read-only diagnosis & persona-alignment alert, not a technical boundary)"
     },
     "sdk:gms_location": {
       "category": "location",
@@ -2135,22 +2149,30 @@
     "store:shared_prefs/webview_profiles.xml": {
       "status": "DIAGNOSTIC_ONLY",
       "category": "local_store",
-      "files": [
-        "DataClean.java"
-      ],
-      "notes": "Claude v1.261120.19 IsolatedWebViewProfile per-account WebView profile mapping; wiped cleanly by pm clear."
+      "notes": "Claude v1.261120.19 IsolatedWebViewProfile per-account WebView profile mapping; wiped cleanly by pm clear.",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ]
     },
     "api:Landroid/hardware/SensorManager;->getSensorList": {
       "category": "api",
-      "status": "DEAD_BOUNDARY",
-      "owner_files": [],
-      "notes": "DeviceFacts sensor_names_sha256 hardware cohort hash (name|vendor only, no readings/calibration); real device cohort is clean"
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SensorHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Hooked in SensorHooks.hookSensorListIdentity: aligns Sensor mName/mVendor to spoofed flagship SoC cohort when model spoofing is active (v1.0.32)"
     },
     "api:Landroid/system/Os;->uname": {
       "category": "api",
-      "status": "DEAD_BOUNDARY",
-      "owner_files": [],
-      "notes": "DeviceFacts kernel_release truncated by ^\\d+\\.\\d+(\\.\\d+)?(-android\\d+)? (strips -ksu/-lineage suffixes)"
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/RootArtifactHooks.java",
+        "app/src/com/walter/claudewilson/model/RootArtifactPolicy.java",
+        "app/jni/cwpersona.c"
+      ],
+      "checklist_ids": [],
+      "notes": "Both Java Os.uname and native libc uname() strip -ksu/-kernelsu/-lineage/-magisk/-apatch/-dirty markers (v1.0.32)"
     },
     "path:/proc/self/statm": {
       "category": "path",
@@ -2160,9 +2182,13 @@
     },
     "path:/sys/devices/system/cpu/cpu": {
       "category": "path",
-      "status": "DEAD_BOUNDARY",
-      "owner_files": [],
-      "notes": "DeviceFacts cpu_max_freqs_khz hardware cohort; spoofing contradicts real SoC/GPU"
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c",
+        "app/src/com/walter/claudewilson/hook/NativeHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "notes": "Hooked in cwpersona.c (cw_open/cw_openat/cw_fopen) via memfd_create: aligns cpuinfo_max_freq/scaling_max_freq to spoofed flagship SoC cluster table (v1.0.32)"
     },
     "api:Landroid/net/ConnectivityManager;->getAllNetworks": {
       "category": "api",
@@ -2568,10 +2594,10 @@
     },
     "prop:ro.vendor.api_level": {
       "category": "build",
-      "status": "DEAD_BOUNDARY",
+      "status": "IGNORED_NOISE",
       "owner_files": [],
       "checklist_ids": [],
-      "notes": "Vendor partition API level bound to HAL/media codecs; mutating breaks vendor compatibility"
+      "notes": "Vendor partition HAL/media-codec API level; not a risk-control fingerprint (left native for codec compatibility)"
     },
     "api:Landroid/hardware/SensorManager;->getDefaultSensor": {
       "category": "sensor",
@@ -2626,10 +2652,16 @@
     },
     "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setDevicePropertiesAttestationIncluded": {
       "category": "integrity",
-      "status": "DEAD_BOUNDARY",
-      "owner_files": [],
-      "checklist_ids": [],
-      "notes": "Tier-2 hardware attestation (5 device SKU tags signed by TEE/keystore2); monitored in Target View integrity.keystore_module; requires TEESimulator/TrickyStore at keystore2 layer"
+      "status": "T2_EXTERNAL_SYNC",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/TrickyStoreSync.java",
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/model/ClaudeChecklist.java"
+      ],
+      "checklist_ids": [
+        "integrity.keystore_module"
+      ],
+      "notes": "T2 system-layer sync: local KeyAttestation OID 1.3.6.1.4.1.11129.2.1.17 five-field cross-check + atomic TrickyStore spoof_build_vars/target.txt sync + external KSU RKP renewal health check (v1.0.32)"
     },
     "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setIdAttestationIncluded": {
       "category": "integrity",
@@ -2640,17 +2672,27 @@
     },
     "api:Landroid/security/keystore/KeyInfo;->isInsideSecureHardware": {
       "category": "integrity",
-      "status": "DEAD_BOUNDARY",
-      "owner_files": [],
-      "checklist_ids": [],
-      "notes": "Hardware TEE backing check (Claude sync_2); governed by keystore2/TEE"
+      "status": "T2_EXTERNAL_SYNC",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/TrickyStoreSync.java",
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java"
+      ],
+      "checklist_ids": [
+        "integrity.keystore_module"
+      ],
+      "notes": "T2 system-layer sync: backed by external KSU TrickyStore/TEESimulator + RKP module and monitored in Target View (v1.0.32)"
     },
     "api:Landroid/security/keystore/KeyInfo;->getSecurityLevel": {
       "category": "integrity",
-      "status": "DEAD_BOUNDARY",
-      "owner_files": [],
-      "checklist_ids": [],
-      "notes": "Hardware KeyMint security level check; governed by keystore2/TEE"
+      "status": "T2_EXTERNAL_SYNC",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/TrickyStoreSync.java",
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java"
+      ],
+      "checklist_ids": [
+        "integrity.keystore_module"
+      ],
+      "notes": "T2 system-layer sync: KeyMint security level backed by external KSU TrickyStore/TEESimulator + RKP module (v1.0.32)"
     },
     "api:Landroid/view/inputmethod/InputMethodManager;->getEnabledInputMethodList": {
       "category": "identity",
@@ -2748,6 +2790,645 @@
       "owner_files": [],
       "checklist_ids": [],
       "notes": "Boolean spell-checker UI state; no locale/vendor identifier leak"
+    },
+    "api:Landroid/hardware/SensorManager;->getAngleChange": {
+      "category": "sensor",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "checklist_ids": [],
+      "notes": "Compose UI tilt/parallax animation in e99.bc_; confirmed non-risk noise"
+    },
+    "api:Landroid/hardware/SensorManager;->getRotationMatrixFromVector": {
+      "category": "sensor",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "checklist_ids": [],
+      "notes": "Compose UI rotation matrix helper in e99.bc_; confirmed non-risk noise"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getManufacturerCode": {
+      "category": "telephony",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/TelephonyHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Hooked alongside getTypeAllocationCode() when device model is spoofed (v1.0.32)"
+    },
+    "api:Landroid/net/Network;->openConnection": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/NetworkHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Redirects underlying physical Network.openConnection('/cdn-cgi/trace', NO_PROXY) onto active VPN network (v1.0.32)"
+    },
+    "api:Landroid/net/Network;->bindSocket": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/NetworkHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Redirects non-active Network.bindSocket onto active VPN network (v1.0.32)"
+    },
+    "api:Ljava/net/ProxySelector;->getDefault": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/NetworkHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Hooks ProxySelector.getDefault().select() to sanitize local HTTP/SOCKS proxies to NO_PROXY (v1.0.32)"
+    },
+    "api:Ljava/net/ProxySelector;->select": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/NetworkHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Sanitizes non-DIRECT proxies to NO_PROXY in ProxySelector.select() (v1.0.32)"
+    },
+    "api:Ljava/net/DatagramSocket;->connect": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BodyguardHooks.java",
+        "app/src/com/walter/claudewilson/model/BodyguardPolicy.java"
+      ],
+      "checklist_ids": [],
+      "notes": "1200B GREASE QUIC UDP probe (h37/d0 case 20) blocked by default in BodyguardHooks.installGreaseQuicUdpShield (v1.0.32)"
+    },
+    "api:Ljava/net/DatagramSocket;->send": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BodyguardHooks.java",
+        "app/src/com/walter/claudewilson/model/BodyguardPolicy.java"
+      ],
+      "checklist_ids": [],
+      "notes": "1200B GREASE QUIC UDP probe send blocked by default in BodyguardHooks without affecting HTTP/3, DNS, or WebRTC (v1.0.32)"
+    },
+    "api:Ljava/net/DatagramSocket;->receive": {
+      "category": "network",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BodyguardHooks.java",
+        "app/src/com/walter/claudewilson/model/BodyguardPolicy.java"
+      ],
+      "checklist_ids": [],
+      "notes": "1200B GREASE QUIC UDP probe short-circuited on send via SocketTimeoutException in BodyguardHooks (v1.0.32)"
+    },
+    "api:Landroid/se/omapi/SEService;->getReaders": {
+      "category": "hardware",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/IdentityHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Filters secondary SIM2 OMAPI hardware readers on single-SIM overseas personas (v1.0.32)"
+    },
+    "api:Landroid/se/omapi/Reader;->getName": {
+      "category": "hardware",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/IdentityHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Aligned via SEService.getReaders() single-SIM overseas filter (v1.0.32)"
+    },
+    "api:Lcom/anthropic/claude/rust/RustSystem;->adapter": {
+      "category": "hardware",
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c",
+        "app/src/com/walter/claudewilson/hook/NativeHooks.java",
+        "app/src/com/walter/claudewilson/model/PersonaSynth.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Native cwpersona.c dlsym inline wrapper on libvulkan.so vkGetPhysicalDeviceProperties(2) aligned to spoofed SoC GPU (v1.0.32)"
+    },
+    "api:Lcom/anthropic/claude/rust/RustSystem;->socket": {
+      "category": "network",
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c"
+      ],
+      "checklist_ids": [],
+      "notes": "Native cwpersona.c inline hook on getsockopt(IPPROTO_TCP=6, TCP_INFO=11) normalizing local TUN <5ms tcpi_rtt/advmss (v1.0.32)"
+    },
+    "native:getsockopt": {
+      "category": "native",
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c"
+      ],
+      "checklist_ids": [],
+      "notes": "Native cwpersona.c inline hook on getsockopt(IPPROTO_TCP, TCP_INFO) eliminating local TUN Fake-IP RTT signature (v1.0.32)"
+    },
+    "api:Landroid/os/ParcelFileDescriptor;->fromSocket": {
+      "category": "network",
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c"
+      ],
+      "checklist_ids": [],
+      "notes": "Companion fd bridge for RustSystem.socket(TCP_INFO); underlying getsockopt(TCP_INFO) conquered in cwpersona.c (v1.0.32)"
+    },
+    "api:Landroid/os/ParcelFileDescriptor;->getFd": {
+      "category": "network",
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c"
+      ],
+      "checklist_ids": [],
+      "notes": "Companion fd extractor for RustSystem.socket(TCP_INFO); underlying getsockopt(TCP_INFO) conquered in cwpersona.c (v1.0.32)"
+    },
+    "store:__Host-ant_trusted_device": {
+      "category": "store",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java",
+        "app/src/com/walter/claudewilson/TargetIdentityReset.java",
+        "app/src/com/walter/claudewilson/hook/IdentityHooks.java"
+      ],
+      "checklist_ids": [],
+      "notes": "Cleared on rebirth reset via domain-scoped Chromium cookie wipe + ClaudeRiskCollector tracking (user_cookies_*.xml: _cfuvid/sessionKey/sessionKeyV3/__Host-ant_trusted_device/__Host-ant_t3/__Host-Http-ant_t4) + GMS Block Store sync_3 IPC isolation (v1.0.32)"
+    },
+    "api:Landroid/net/LinkProperties;->getDomains": {
+      "status": "HOOKED_JAVA",
+      "note": "Returns null on tunnel LinkProperties to hide VPN search domains (v1.0.32)",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/NetworkHooks.java"
+      ]
+    },
+    "native:__system_property_read": {
+      "status": "HOOKED_BOTH",
+      "note": "Hooked in cwpersona.c (cw_property_read) and Java NativeSystemProperties.read (v1.0.32)",
+      "owner_files": [
+        "app/jni/cwpersona.c",
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java"
+      ]
+    },
+    "prop:ro.boot.flash.locked": {
+      "status": "HOOKED_BOTH",
+      "note": "Aligned to 1 in Java/Bionic property hooks (v1.0.32)",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.boot.vbmeta.device_state": {
+      "status": "HOOKED_BOTH",
+      "note": "Aligned to locked in Java/Bionic property hooks (v1.0.32)",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.boot.verifiedbootstate": {
+      "status": "HOOKED_BOTH",
+      "note": "Aligned to green in Java/Bionic property hooks (v1.0.32)",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "prop:ro.build.version.codename": {
+      "status": "HOOKED_BOTH",
+      "note": "Aligned to REL in Java/Bionic property hooks (v1.0.32)",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/jni/cwpersona.c"
+      ]
+    },
+    "store:_aibo.preferences_pb": {
+      "status": "DIAGNOSTIC_ONLY",
+      "notes": "Claude Duet (com.anthropic.aibo) local DataStore & shared_prefs (device_id_prefs/analytics_state/user_cookies) tracked by ClaudeRiskCollector/StagingDeltaState and wiped during DataClean",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java",
+        "app/src/com/walter/claudewilson/TargetIdentityReset.java",
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java"
+      ]
+    },
+    "perm:com.anthropic.aibo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION": {
+      "status": "IGNORED_NOISE",
+      "note": "AndroidX internal dynamic receiver permission",
+      "owner_files": []
+    },
+    "perm:android.permission.CALL_PHONE": {
+      "status": "IGNORED_NOISE",
+      "note": "ChatGPT Dots assistant business capability",
+      "owner_files": []
+    },
+    "perm:android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS": {
+      "status": "IGNORED_NOISE",
+      "note": "Android Credential Manager sign-in permission",
+      "owner_files": []
+    },
+    "perm:android.permission.EXECUTE_APP_FUNCTIONS": {
+      "status": "IGNORED_NOISE",
+      "note": "Android 16 AppFunctions agent capability",
+      "owner_files": []
+    },
+    "perm:android.permission.MANAGE_ASSISTANT_AUDIO": {
+      "status": "IGNORED_NOISE",
+      "note": "Assistant voice audio focus permission",
+      "owner_files": []
+    },
+    "perm:android.permission.READ_CALL_LOG": {
+      "status": "IGNORED_NOISE",
+      "note": "ChatGPT Dots call log assistant permission",
+      "owner_files": []
+    },
+    "perm:android.permission.READ_SMS": {
+      "status": "IGNORED_NOISE",
+      "note": "ChatGPT Dots SMS assistant permission",
+      "owner_files": []
+    },
+    "query:com.anthropic.claude": {
+      "status": "IGNORED_NOISE",
+      "note": "First-party cross-app link query",
+      "owner_files": []
+    },
+    "query:com.Slack": {
+      "status": "IGNORED_NOISE",
+      "note": "Connector package visibility query",
+      "owner_files": []
+    },
+    "query:com.android.chrome": {
+      "status": "IGNORED_NOISE",
+      "note": "Custom Tabs browser visibility query",
+      "owner_files": []
+    },
+    "query:com.google.android.gms.tflite_dynamite": {
+      "status": "IGNORED_NOISE",
+      "note": "GMS TFLite runtime query",
+      "owner_files": []
+    },
+    "query:com.samsung.android.app.notes": {
+      "status": "IGNORED_NOISE",
+      "note": "Samsung connector visibility query",
+      "owner_files": []
+    },
+    "query:com.samsung.android.app.reminder": {
+      "status": "IGNORED_NOISE",
+      "note": "Samsung connector visibility query",
+      "owner_files": []
+    },
+    "query:com.samsung.android.calendar": {
+      "status": "IGNORED_NOISE",
+      "note": "Samsung connector visibility query",
+      "owner_files": []
+    },
+    "query:com.sec.android.app.clockpackage": {
+      "status": "IGNORED_NOISE",
+      "note": "Samsung connector visibility query",
+      "owner_files": []
+    },
+    "query:com.sec.android.gallery3d": {
+      "status": "IGNORED_NOISE",
+      "note": "Samsung connector visibility query",
+      "owner_files": []
+    },
+    "query:com.tencent.mm": {
+      "status": "IGNORED_NOISE",
+      "note": "Share/connector query; filtered by AppVisibilityPolicy when enabled",
+      "owner_files": []
+    },
+    "query:com.viber.voip": {
+      "status": "IGNORED_NOISE",
+      "note": "Share/connector query",
+      "owner_files": []
+    },
+    "query:com.zing.zalo": {
+      "status": "IGNORED_NOISE",
+      "note": "Share/connector query",
+      "owner_files": []
+    },
+    "native:fstatat": {
+      "category": "native",
+      "status": "HOOKED_NATIVE",
+      "owner_files": [
+        "app/jni/cwpersona.c"
+      ],
+      "notes": "Bionic ARM64 fstatat/faccessat inline hook hides su/magisk/ksu/lspd/teesim paths with ENOENT (v1.0.32 RSI)"
+    },
+    "prop:ro.build.date.utc": {
+      "category": "prop",
+      "status": "HOOKED_BOTH",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/SystemPropertiesHooks.java",
+        "app/src/com/walter/claudewilson/hook/BuildHooks.java",
+        "app/jni/cwpersona.c"
+      ],
+      "notes": "Aligned deterministically with spoofed SECURITY_PATCH & Build.TIME in Java + Native when model spoofing is active (v1.0.32 RSI)"
+    },
+    "api:Landroid/net/wifi/WifiInfo;->getSSID": {
+      "category": "wifi",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/WifiHooks.java"
+      ],
+      "notes": "Synthetic WifiInfo plus direct WifiInfo.getSSID() fallback hook aligned to persona virtual APs (v1.0.32 RSI)"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->getProfileProxy": {
+      "category": "ble",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BleHooks.java"
+      ],
+      "notes": "Suppressed (returns false) while BLE persona is active so real connected headset profiles cannot leak MAC/name (v1.0.32 RSI)"
+    },
+    "api:Landroid/bluetooth/BluetoothDevice;->getAddress": {
+      "category": "ble",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/BleHooks.java"
+      ],
+      "notes": "Synthetic devices keep virtual MAC; non-synthetic BluetoothDevice instances masked to synthetic fallback MAC (v1.0.32 RSI)"
+    },
+    "api:Landroid/system/Os;->getenv": {
+      "category": "root",
+      "status": "HOOKED_JAVA",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/hook/RootArtifactHooks.java"
+      ],
+      "notes": "Strips magisk/ksu/su segments from PATH and masks LD_PRELOAD and *_proxy env vars (v1.0.32 RSI)"
+    },
+    "api:Landroid/os/Build;->CPU_ABI": {
+      "category": "build",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Deprecated legacy ABI constant (arm64-v8a on all modern Android flagship targets); native library loader compat"
+    },
+    "api:Landroid/os/Build;->CPU_ABI2": {
+      "category": "build",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Deprecated legacy secondary ABI constant; native library loader compat"
+    },
+    "prop:ro.build.backported_fixes.alias_bitset.long_list": {
+      "category": "prop",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "AndroidX Core BackportedFixManager system bugfix bitset; non-identity capability metadata"
+    },
+    "api:Landroid/telephony/SubscriptionManager;->getDefaultSmsSubscriptionId": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "ChatGPT Dots SMS assistant default subId lookup; non-region integer slot index"
+    },
+    "api:Landroid/telephony/SubscriptionManager;->isValidSubscriptionId": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Pure integer subId validity helper; no carrier or region data"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getCallState": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Voice mode audio focus interruption check (IDLE/RINGING/OFFHOOK); non-persona state"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getDataNetworkType": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Cellular radio generation enum (LTE/NR) for telemetry quality bucketing; non-region identifier"
+    },
+    "api:Landroid/telephony/TelephonyManager;->getNetworkType": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Deprecated cellular radio generation enum; non-region identifier"
+    },
+    "api:Landroid/telephony/TelephonyManager;->isRttSupported": {
+      "category": "telephony",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Real-Time Text accessibility call capability boolean; non-persona flag"
+    },
+    "api:Landroid/app/LocaleManager;->setApplicationLocales": {
+      "category": "identity",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Write-side in-app language switcher setter, not a fingerprint read"
+    },
+    "api:Landroid/os/LocaleList;->setDefault": {
+      "category": "identity",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Write-side process locale setter, not a fingerprint read"
+    },
+    "api:Landroid/bluetooth/BluetoothAdapter;->closeProfileProxy": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Lifecycle cleanup counterpart to getProfileProxy (already suppressed in BleHooks)"
+    },
+    "api:Landroid/bluetooth/BluetoothDevice;->getBluetoothClass": {
+      "category": "ble",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Bluetooth audio routing class enum (headset/car); non-unique device category"
+    },
+    "api:Landroid/hardware/SensorManager;->getOrientation": {
+      "category": "sensor",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Pure math rotation-matrix orientation helper for camera/UI layout"
+    },
+    "api:Landroid/hardware/SensorManager;->remapCoordinateSystem": {
+      "category": "sensor",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Pure math coordinate transform helper for camera/UI layout"
+    },
+    "api:Landroid/net/wifi/WifiManager;->setWifiEnabled": {
+      "category": "wifi",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Deprecated Android <10 Wi-Fi toggle write API (no-op on API 29+)"
+    },
+    "sdk:bitdrift": {
+      "category": "sdk",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/model/ChatGptChecklist.java"
+      ],
+      "notes": "ChatGPT Bitdrift telemetry SDK tracked in ChatGptChecklist"
+    },
+    "sdk:datadog": {
+      "category": "sdk",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Datadog RUM SDK anonymous_id tracked & wiped on DataClean/pm clear"
+    },
+    "sdk:firebase": {
+      "category": "sdk",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Firebase Installations/Analytics FID tracked & wiped on DataClean/pm clear"
+    },
+    "sdk:segment": {
+      "category": "sdk",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "ChatGPT Segment analytics SDK anonymousId/device.id tracked & wiped on DataClean"
+    },
+    "sdk:sentry": {
+      "category": "sdk",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Sentry installation_id/tags tracked & wiped on DataClean/pm clear"
+    },
+    "sdk:statsig": {
+      "category": "sdk",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "ChatGPT Statsig stableID/locale store tracked & wiped on DataClean"
+    },
+    "store:PersistedInstallation.": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java",
+        "app/src/com/walter/claudewilson/TargetIdentityReset.java"
+      ],
+      "notes": "Firebase FID local file wiped during DataClean/pm clear"
+    },
+    "store:com.google.android.datatransport.events": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Firelog SQLite queue audited by collectors & wiped on DataClean"
+    },
+    "store:device_id_prefs": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Anthropic local device_id SharedPreferences wiped on DataClean/pm clear"
+    },
+    "store:global_cookie_storage": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "ChatGPT shared cookie store (_cfuvid/oai-sc/_playintegrity) audited & wiped on DataClean"
+    },
+    "store:global_cookie_storage.": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "ChatGPT shared cookie shard files wiped on DataClean"
+    },
+    "store:shared_prefs/app_prefs.xml": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Claude local account/subscription preference cache wiped on DataClean"
+    },
+    "store:shared_prefs/device_id_prefs.xml": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Claude local device_id XML wiped on DataClean"
+    },
+    "store:sift_queue": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java",
+        "app/src/com/walter/claudewilson/TargetIdentityReset.java"
+      ],
+      "notes": "Sift anti-fraud protobuf queue wiped on DataClean/pm clear"
+    },
+    "store:statsig_event_queue_": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ChatGptRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "ChatGPT Statsig SQLite event queue wiped on DataClean"
+    },
+    "store:trusted_device_": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java",
+        "app/src/com/walter/claudewilson/TargetIdentityReset.java"
+      ],
+      "notes": "Anthropic trusted_device KeyStore/store marker wiped on DataClean/pm clear"
+    },
+    "store:user_cookies_": {
+      "category": "store",
+      "status": "DIAGNOSTIC_ONLY",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/ClaudeRiskCollector.java",
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Anthropic _cfuvid/sessionKeyV3 cookie prefs wiped on DataClean/pm clear"
+    },
+    "store:shared_prefs/debug_secret_prefs_enc.xml": {
+      "category": "store",
+      "status": "IGNORED_NOISE",
+      "owner_files": [
+        "app/src/com/walter/claudewilson/DataClean.java"
+      ],
+      "notes": "Anthropic internal EncryptedSharedPreferences (b91.c) for developer/debug toggles; unused in release builds and wiped on DataClean shared_prefs clear"
+    },
+    "query:com.android.providers.downloads": {
+      "category": "query",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Standard Android SAF DocumentsContract downloads provider URI for user file/PDF attachment picker (not identity/fingerprint collection)"
+    },
+    "perm:android.permission.BIND_QUICK_SETTINGS_TILE": {
+      "category": "perm",
+      "status": "IGNORED_NOISE",
+      "owner_files": [],
+      "notes": "Android Quick Settings tile service binding permission (UI shortcut feature, not telemetry/fingerprint)"
     }
   }
 }

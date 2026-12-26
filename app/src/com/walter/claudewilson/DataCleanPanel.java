@@ -39,9 +39,12 @@ final class DataCleanPanel extends UiSection {
             new ConcurrentHashMap<String, DataClean.Snapshot>();
     private static final Map<String, Boolean> BROWSER_PREF =
             new ConcurrentHashMap<String, Boolean>();
+    private static final Map<String, String> PRE_CLEAN_TARGET_IP =
+            new ConcurrentHashMap<String, String>();
     private static volatile String expandedTile;
     private static volatile boolean cleanBusy;
     private static volatile boolean inspectBusy;
+    private static volatile boolean refreshPending;
 
     private final BooleanSupplier ssaidHooked;
     private final Runnable onCleaned;
@@ -59,6 +62,26 @@ final class DataCleanPanel extends UiSection {
     DataClean.Snapshot currentSnapshot() {
         TargetSpec cur = Targets.current();
         return cur == null ? null : CACHE.get(cur.id());
+    }
+
+    static String consumePreCleanTargetIp(String targetId) {
+        if (targetId == null || targetId.isEmpty()) return "";
+        String v = PRE_CLEAN_TARGET_IP.remove(targetId);
+        return v == null ? "" : v;
+    }
+
+    private static String readDiskLastTargetIp(String targetId) {
+        if (targetId == null || targetId.isEmpty()) return "";
+        java.io.File f = new java.io.File(
+                com.walter.claudewilson.model.IpGuardPolicy.lastTargetIpPath(targetId));
+        if (!f.isFile()) return "";
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] buf = new byte[(int) Math.min(f.length(), 256)];
+            int n = in.read(buf);
+            return n > 0 ? new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8).trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     View cardView() {
@@ -87,27 +110,51 @@ final class DataCleanPanel extends UiSection {
         }
     }
 
+    /** Drops cached telemetry for the active target and forces an immediate fresh scan. */
+    void forceRefreshAsync() {
+        TargetSpec cur = Targets.current();
+        if (cur != null) {
+            CACHE.remove(cur.id());
+        }
+        repaintCard();
+        if (inspectBusy) {
+            refreshPending = true;
+            return;
+        }
+        refreshAsync();
+    }
+
     /** Refreshes sandbox, browser cookie, and boundary telemetry off the UI thread. */
     void refreshAsync() {
-        if (inspectBusy || !RootShell.shellReady()) {
+        if (!RootShell.shellReady()) {
+            return;
+        }
+        if (inspectBusy) {
+            refreshPending = true;
             return;
         }
         final TargetSpec target = Targets.current();
         final boolean hooked = ssaidHooked.getAsBoolean();
         inspectBusy = true;
+        refreshPending = false;
         new Thread(() -> {
             try {
                 DataClean.Snapshot snap = DataClean.inspect(getApplicationContext(), target, hooked);
                 CACHE.put(target.id(), snap);
                 if (!BROWSER_PREF.containsKey(target.id()) && snap.scanned) {
-                    BROWSER_PREF.put(target.id(), snap.cookieCount() > 0);
+                    BROWSER_PREF.put(target.id(), snap.totalBrowserHits() > 0);
                 }
             } catch (Throwable ignored) {
             } finally {
                 inspectBusy = false;
+                final boolean runAgain = refreshPending;
+                refreshPending = false;
                 ScreenUpdates.post(screen -> {
                     if (screen.dataClean != null) {
                         screen.dataClean.repaintCard();
+                        if (runAgain) {
+                            screen.dataClean.refreshAsync();
+                        }
                     }
                     screen.refreshPreflight();
                 });
@@ -158,42 +205,21 @@ final class DataCleanPanel extends UiSection {
         } else if (!snap.rootMode) {
             brVal = Lang.t("需 root", "root", "要root");
             brColor = MUTE;
-        } else if (snap.cookieCount() > 0) {
-            brVal = snap.cookieCount() + Lang.t(" 项", " hits", " 件");
+        } else if (snap.totalBrowserHits() > 0) {
+            brVal = snap.totalBrowserHits() + Lang.t(" 项", " hits", " 件");
             brColor = FG;
         } else {
             brVal = Lang.t("0 项", "0 hits", "0 件");
             brColor = DIM;
         }
 
-        String bdVal;
-        int bdColor;
-        if (readOnly) {
-            bdVal = "—";
-            bdColor = MUTE;
-        } else if (!scanned) {
-            bdVal = "—";
-            bdColor = MUTE;
-        } else if (snap.targetRunning) {
-            bdVal = Lang.t("运行中", "Running", "実行中");
-            bdColor = AMBER;
-        } else if (snap.boundaryCount() > 0) {
-            bdVal = snap.boundaryCount() + Lang.t(" 项边界", " bounds", " 境界");
-            bdColor = DIM;
-        } else {
-            bdVal = Lang.t("已停止", "Idle", "停止中");
-            bdColor = DIM;
-        }
-
-        LinearLayout tri = new LinearLayout(this);
-        tri.setOrientation(LinearLayout.HORIZONTAL);
-        tri.addView(telemetryTile("sandbox", Lang.t("私有沙盒", "Sandbox", "サンドボックス"),
+        LinearLayout pair = new LinearLayout(this);
+        pair.setOrientation(LinearLayout.HORIZONTAL);
+        pair.addView(telemetryTile("sandbox", Lang.t("私有沙盒", "Sandbox", "サンドボックス"),
                 sbVal, sbColor, 0, dp(this, 6)));
-        tri.addView(telemetryTile("browser", Lang.t("浏览器会话", "Browser", "ブラウザ"),
-                brVal, brColor, 0, dp(this, 6)));
-        tri.addView(telemetryTile("boundary", Lang.t("进程与跨界", "Process", "プロセス"),
-                bdVal, bdColor, 0, 0));
-        cardHost.addView(tri);
+        pair.addView(telemetryTile("browser", Lang.t("浏览器会话", "Browser", "ブラウザ"),
+                brVal, brColor, 0, 0));
+        cardHost.addView(pair);
 
         // Inline Expandable Detail Drawer
         if (expandedTile != null) {
@@ -216,8 +242,8 @@ final class DataCleanPanel extends UiSection {
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
 
-        final int cookieCount = scanned ? snap.cookieCount() : 0;
-        final boolean canToggleBrowser = !readOnly && scanned && snap.rootMode && cookieCount > 0;
+        final int browserHits = scanned ? snap.totalBrowserHits() : 0;
+        final boolean canToggleBrowser = !readOnly && scanned && snap.rootMode && browserHits > 0;
         final boolean browserOn = canToggleBrowser
                 && Boolean.TRUE.equals(BROWSER_PREF.getOrDefault(target.id(), true));
 
@@ -226,7 +252,7 @@ final class DataCleanPanel extends UiSection {
         scopeHolder.setGravity(Gravity.CENTER_VERTICAL);
         scopeHolder.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
 
-        View togglePill = buildBrowserToggle(browserOn, canToggleBrowser, cookieCount,
+        View togglePill = buildBrowserToggle(browserOn, canToggleBrowser, browserHits,
                 scanned && !snap.rootMode, target);
         scopeHolder.addView(togglePill);
         footer.addView(scopeHolder);
@@ -284,9 +310,7 @@ final class DataCleanPanel extends UiSection {
         head.setGravity(Gravity.CENTER_VERTICAL);
         String heading = "sandbox".equals(id)
                 ? Lang.t("私有沙盒", "Sandbox", "サンドボックス")
-                : "browser".equals(id)
-                ? Lang.t("浏览器会话", "Browser", "ブラウザ")
-                : Lang.t("进程与跨界", "Process", "プロセス");
+                : Lang.t("浏览器会话", "Browser", "ブラウザ");
         TextView ht = txt(heading, 9.5f, CYAN);
         ht.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         ht.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -312,6 +336,10 @@ final class DataCleanPanel extends UiSection {
                     RootShell.shellReady() ? Lang.t("扫描中…", "Scanning…")
                             : Lang.t("需要 root 或 Shizuku", "Needs root/Shizuku"), MUTE);
         } else if ("sandbox".equals(id)) {
+            if (snap.targetRunning) {
+                addRow(rows, colors, Lang.t("目标进程", "Target process"),
+                        Lang.t("运行中 · 清理前强停", "Running · stops on clean"), AMBER);
+            }
             if (snap.rootMode) {
                 addRow(rows, colors, "CE /data/user/...", DataClean.formatBytes(snap.ceBytes), DIM);
                 addRow(rows, colors, "DE /data/user_de/...", DataClean.formatBytes(snap.deBytes), DIM);
@@ -334,11 +362,20 @@ final class DataCleanPanel extends UiSection {
             }
         } else if ("browser".equals(id)) {
             if (!snap.rootMode) {
-                addRow(rows, colors, "Chrome Cookies", Lang.t("需 root 权限扫描", "Requires root"), MUTE);
-            } else if (snap.browserCookies.isEmpty()) {
+                addRow(rows, colors, Lang.t("多浏览器 Cookies + Storage", "Browser Cookies + Storage"),
+                        Lang.t("需 root 权限扫描", "Requires root"), MUTE);
+            } else if (snap.totalBrowserHits() == 0) {
+                if (!snap.browserPkg.isEmpty()) {
+                    addRow(rows, colors, Lang.t("覆盖浏览器", "Scanned browsers"),
+                            formatBrowserList(snap.browserPkg), DIM);
+                }
                 addRow(rows, colors, formatDomains(target.cookieDomains()),
                         Lang.t("0 项命中", "0 hits"), DIM);
             } else {
+                if (!snap.browserPkg.isEmpty()) {
+                    addRow(rows, colors, Lang.t("覆盖浏览器", "Scanned browsers"),
+                            formatBrowserList(snap.browserPkg), DIM);
+                }
                 Map<String, List<String>> byHost = new LinkedHashMap<String, List<String>>();
                 for (DataClean.CookieHit hit : snap.browserCookies) {
                     List<String> list = byHost.get(hit.host);
@@ -358,35 +395,16 @@ final class DataCleanPanel extends UiSection {
                     }
                     if (names.size() > 3) preview.append("…");
                     addRow(rows, colors, e.getKey() + " · " + preview,
-                            names.size() + Lang.t(" 项", " cookies"), FG);
+                            names.size() + Lang.t(" 项 Cookie", " cookies"), FG);
+                }
+                if (!snap.webStorageHits.isEmpty()) {
+                    addRow(rows, colors, "IndexedDB + WebStorage / Gecko",
+                            snap.webStorageHits.size() + Lang.t(" 个域桶", " buckets"), FG);
                 }
                 if (snap.chromeRunning) {
-                    addRow(rows, colors, Lang.t("Chrome 常驻进程", "Chrome running"),
+                    addRow(rows, colors, Lang.t("浏览器常驻进程", "Browser running"),
                             Lang.t("清理前强停释锁", "Force-stopped first"), DIM);
                 }
-            }
-        } else {
-            addRow(rows, colors, Lang.t("目标进程 + netd DNS", "Process + netd DNS"),
-                    snap.targetRunning ? Lang.t("运行中 · 将强停刷新", "Running · will flush")
-                            : Lang.t("未运行 · 清理时刷新", "Idle · flushes on clean"),
-                    snap.targetRunning ? AMBER : DIM);
-            if (snap.accountAuthCount > 0) {
-                addRow(rows, colors, Lang.t("AccountManager 授权", "AccountManager grants"),
-                        snap.accountAuthCount + Lang.t(" 项 · 不碰 GMS", " · GMS untouched"), DIM);
-            }
-            if (snap.hasBlockStoreMarker) {
-                addRow(rows, colors, "GMS Block Store",
-                        Lang.t("跨清除恢复令牌", "Cross-clear token"), DIM);
-            }
-            addRow(rows, colors, "SSAID (ANDROID_ID)",
-                    snap.ssaidHooked ? Lang.t("已由人设 Hook 接管", "Hooked by persona")
-                            : Lang.t("未开空间为真值", "Raw until persona on"),
-                    snap.ssaidHooked ? GREEN : AMBER);
-            if (snap.allowBackup) {
-                addRow(rows, colors, "ALLOW_BACKUP=true",
-                        snap.backupManagerEnabled ? Lang.t("系统云备份已开", "Cloud backup ON")
-                                : Lang.t("本机云备份已关", "Cloud backup OFF"),
-                        snap.backupManagerEnabled ? AMBER : GREEN);
             }
         }
 
@@ -419,6 +437,8 @@ final class DataCleanPanel extends UiSection {
             TextView v = txt(pair[1], 9.5f, colors.get(i));
             v.setTypeface(Typeface.MONOSPACE);
             v.setSingleLine(true);
+            v.setEllipsize(TextUtils.TruncateAt.END);
+            v.setMaxWidth(dp(this, 220));
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
             vlp.leftMargin = dp(this, 8);
             v.setLayoutParams(vlp);
@@ -563,19 +583,37 @@ final class DataCleanPanel extends UiSection {
                 Lang.t("全用户清空", "All users")
         });
         items.add(new String[]{
+                Lang.t("本地身份链与人设身份", "Local identity chain & persona IDs"),
+                Lang.t("SDK ID / FID 清空并轮换", "Reset & rotate")
+        });
+        items.add(new String[]{
                 Lang.t("强停目标进程 + 刷新 netd DNS", "Force-stop + netd DNS flush"),
                 Lang.t("内存缓存", "RAM cache")
         });
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            if (Targets.state(comp).installed) {
+                items.add(new String[]{
+                        comp.displayName() + " (" + comp.packageName() + ")",
+                        Lang.t("伴随全量清空", "Companion wipe")
+                });
+            }
+        }
         if (snap != null && snap.cwBackupCount > 0) {
             items.add(new String[]{
                     "/data/local/tmp/claudewilson/backup",
                     snap.cwBackupCount + Lang.t(" 份临时备份", " backups")
             });
         }
-        if (cleanBrowser && snap != null && snap.cookieCount() > 0) {
+        items.add(new String[]{
+                Lang.t("遥测缓冲 + 旧 IP 基线 + 凭据选择器", "Telemetry spool + IP baseline + One-Tap"),
+                Lang.t("截断归零防串号", "Truncate & reset")
+        });
+        if (cleanBrowser && snap != null && snap.totalBrowserHits() > 0) {
+            String brPrefix = formatBrowserConfirmPrefix(snap.browserPkg);
             items.add(new String[]{
-                    "Chrome " + formatDomains(target.cookieDomains()),
-                    snap.cookieCount() + Lang.t(" 项 Cookie", " cookies")
+                    brPrefix + formatDomains(target.cookieDomains()),
+                    snap.cookieCount() + " Cookie + " + snap.webStorageCount()
+                            + Lang.t(" 域存储", " web storage")
             });
         }
 
@@ -689,17 +727,26 @@ final class DataCleanPanel extends UiSection {
         repaintCard();
         final String script = DataClean.cleanCommand(getApplicationContext(), target, cleanBrowser);
         new Thread(() -> {
+            String preDiskIp = readDiskLastTargetIp(target.id());
+            if (!preDiskIp.isEmpty()) {
+                PRE_CLEAN_TARGET_IP.put(target.id(), preDiskIp);
+            } else {
+                PRE_CLEAN_TARGET_IP.remove(target.id());
+            }
             String out = RootShell.runCapture(script);
             ClaudeRiskCollector.invalidateCache();
             ChatGptRiskCollector.invalidateCache();
             final boolean ok = DataClean.ok(out);
             if (ok) {
                 LedgerIngestor.clearAll(getApplicationContext(), target.id(), Dashboard.activeUserId());
+                for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+                    LedgerIngestor.clearAll(getApplicationContext(), comp.id(), Dashboard.activeUserId());
+                }
             }
             final boolean hooked = ssaidHooked.getAsBoolean();
             DataClean.Snapshot after = DataClean.inspect(getApplicationContext(), target, hooked);
             CACHE.put(target.id(), after);
-            BROWSER_PREF.put(target.id(), after.cookieCount() > 0);
+            BROWSER_PREF.put(target.id(), after.totalBrowserHits() > 0);
             cleanBusy = false;
             ScreenUpdates.post(screen -> {
                 Toast.makeText(screen, ok
@@ -726,6 +773,63 @@ final class DataCleanPanel extends UiSection {
                                String k, String v, int color) {
         rows.add(new String[]{k, v});
         colors.add(color);
+    }
+
+    private static List<String> friendlyBrowserLabels(String csv) {
+        List<String> out = new ArrayList<String>();
+        if (csv == null || csv.trim().isEmpty()) {
+            return out;
+        }
+        for (String raw : csv.split(",")) {
+            String pkg = raw == null ? "" : raw.trim();
+            if (pkg.isEmpty()) continue;
+            String label;
+            if (pkg.contains("sbrowser")) label = "Samsung";
+            else if (pkg.contains("mozilla") || pkg.contains("iceraven") || pkg.contains("fennec")) label = "Firefox";
+            else if (pkg.contains("emmx")) label = "Edge";
+            else if (pkg.contains("brave")) label = "Brave";
+            else if (pkg.contains("opera")) label = "Opera";
+            else if (pkg.contains("vivaldi")) label = "Vivaldi";
+            else if (pkg.contains("duckduckgo")) label = "DuckDuckGo";
+            else if (pkg.contains("jelly")) label = "Jelly";
+            else if (pkg.contains("via")) label = "Via";
+            else if (pkg.contains("ecosia")) label = "Ecosia";
+            else if (pkg.contains("cromite")) label = "Cromite";
+            else if (pkg.contains("vanadium")) label = "Vanadium";
+            else if (pkg.contains("torbrowser")) label = "Tor";
+            else if (pkg.contains("waterfox")) label = "Waterfox";
+            else if (pkg.contains("kiwi")) label = "Kiwi";
+            else if (pkg.contains("chrome") || pkg.contains("chromium")) label = "Chrome";
+            else label = pkg;
+            if (!out.contains(label)) {
+                out.add(label);
+            }
+        }
+        return out;
+    }
+
+    private static String formatBrowserList(String csv) {
+        List<String> labels = friendlyBrowserLabels(csv);
+        if (labels.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < labels.size(); i++) {
+            if (i > 0) sb.append('/');
+            sb.append(labels.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String formatBrowserConfirmPrefix(String csv) {
+        List<String> labels = friendlyBrowserLabels(csv);
+        if (labels.isEmpty()) {
+            return Lang.t("浏览器 ", "Browsers ");
+        }
+        if (labels.size() == 1) {
+            return labels.get(0) + " ";
+        }
+        return labels.get(0) + Lang.t(" 等" + labels.size() + "浏览器 ", " +" + (labels.size() - 1) + " ");
     }
 
     private static String formatDomains(List<String> domains) {

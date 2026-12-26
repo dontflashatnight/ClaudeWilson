@@ -4,9 +4,9 @@
 
 # ClaudeWilson
 
-**Android 13–17 environment alignment & risk-observation workbench for Claude / ChatGPT**
+**Offline Android 13–17 environment alignment, account container & risk-observation workbench for Claude (incl. Duet) and ChatGPT**
 
-ClaudeWilson is an offline, reversible Android workbench: it gates launches upfront, aligns region, SIM, locale, timezone, GPS, device profile, and a default-OFF IPv6 watchdog in one pass, and cloaks modern proxy cores inside the target process — paired with a fail-closed Bodyguard and a read-only staging diagnostic ledger. Everything locally alignable reverts without reboot; server-side boundaries are labelled honestly.
+ClaudeWilson is a strictly offline (zero `INTERNET` permission), reversible Android workbench for mobile **Claude (incl. companion Duet)** and **ChatGPT** — delivering 100+ region personas with rebootless baseline revert, 100-slot account containers for direct multi-account switching and account rebirth, offline TEE / StrongBox Level 2 `keybox.xml` validation & import, 0ms IP Guard tripwire blocking, modern proxy-core stealth, built-in package hiding, and a local SQLite objective diagnostic ledger.
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
@@ -37,7 +37,7 @@ ClaudeWilson is an offline, reversible Android workbench: it gates launches upfr
 - [Reading the screen](#reading-the-screen)
 - [Region switch and restore](#region-switch-and-restore)
 - [Network check](#network-check)
-- [Data cleanup and local identity](#data-cleanup-and-local-identity)
+- [Data cleanup, account containers and rebirth](#data-cleanup-account-containers-and-rebirth)
 - [FAQ](#faq)
 - [Privacy and boundaries](#privacy-and-boundaries)
 - [Community](#community)
@@ -168,13 +168,13 @@ If you only need diagnostics, timezone or per-app locale, use Shizuku instead of
 
 The order is fixed:
 
-1. **Target & Preflight Gate**: switch between **Claude** and **ChatGPT** (diagnostic scope only, never launches a target); the preflight bar reports `Ready`, `Running Safely`, or `Blocked · N blockers` when restricted/drifted/leaking.
-2. **Persona Space (6-Tile Workbench)**: 100+ regions with one-tap apply and `✕` rebootless revert across **SIM & Carrier**, **Locale & Timezone**, **GPS Map**, **Wi-Fi / BLE / Sensor spoofing**, **Device & IPv6 Policy** (persistent default-OFF with zero-polling `ip -6 monitor` kernel watchdog), and **Store & Account boundaries**. Tap any tile to open its bottom-sheet editor.
-3. **Network & Modern Proxy-Core Stealth**: shell-side probe for VPN, egress region/ASN, residential vs datacenter, DNS (Fake-IP / TProxy / Private DNS bypass), IPv6 leak, UDP/QUIC parity, and target UID routing. In-process hooks dynamically discover TUN interfaces (`tun_flags` + `POINTOPOINT`) and generically sanitize `LinkProperties` IPv4/DNS/MTU/Routes, `VpnTransportInfo`, `NET_CAPABILITY_NOT_VPN`, and `NetworkInfo` across `sing-box (SFA)`, `mihomo / FlClash`, `v2rayNG / Xray`, `NekoBox`, `Surfboard`, `WireGuard / AmneziaWG`, `Tailscale`, `WARP`, and `NetProxy`.
-4. **App Visibility (HMA Presets) & Staged Data Clean**: hide sensitive package groups (Root managers / Modern proxy clients / Detector apps / Custom ROMs) while preserving OAuth and Play Billing; clean caches lightly or perform multi-user deep resets.
+1. **Target, Top Guide & Preflight Gate**: switch between **Claude** (with companion **Duet** version subline) and **ChatGPT** (diagnostic scope only, never launches a target); tap the top **Guide** pill for quick shortcuts across New Account, Existing Account, and Account Rebirth; the preflight bar reports `Ready`, `Running Safely`, or `Blocked · N blockers`.
+2. **Persona Space (6-Tile Workbench + Hardware Attestation Key)**: 100+ regions and a refreshed 2025–2026 Android 15/16 flagship catalog with one-tap apply and `✕` rebootless revert across **SIM & Carrier**, **Locale & Timezone**, **GPS Map**, **Wi-Fi / BLE / Sensor forward-secure SHA-256 dynamic noise**, **Device / IPv6 Policy / Hardware Attestation Key** (under `Model → Hardware Attestation Key`, offline `keybox.xml` validation/import with independent backup, partition/`security_patch.txt` sync, and signing-daemon liveness detection), and **Store & Account boundaries**.
+3. **Network, 0ms IP Guard & Modern Proxy-Core Stealth**: shell-side target-domain split-routing egress probe (`claude.ai` / `anthropic.com` / `chatgpt.com` / `openai.com`), residential vs datacenter, DNS, IPv6 leak, UDP/STUN, and target UID routing; persistent `IpGuardDaemon` (with stale HTTP keep-alive socket & DNS cache eviction across VPN/route switches) enforces 0ms `iptables` fail-closed blocking; in-process hooks dynamically hide TUN interfaces and sanitize `LinkProperties`, `VpnTransportInfo`, `NET_CAPABILITY_NOT_VPN`, and `NetworkInfo` across `sing-box (SFA)`, `mihomo / FlClash`, `v2rayNG / Xray`, `NekoBox`, `Surfboard`, `WireGuard / AmneziaWG`, `Tailscale`, `WARP`, and `NetProxy`.
+4. **Built-In App Visibility, Account Containers & Data Clean**: built-in package hiding (no separate HMA-OSS required, keeping OAuth and Play Billing alive); **Backup & Version Lock** delivers zero-reboot Play 4-DB update locking plus 100-slot account containers (co-backing up Claude + Duet, persona, network, and salted ID with Tag/Pin and direct multi-account restore without pre-cleaning); **Data Cleanup** supports multi-user sandbox wipes and multi-browser (Chromium / Gecko) target-domain Cookie/WebStorage cleanup.
 5. **Target View (Guard / Ledger / 6D Diagnostics)**:
-   - **Bodyguard (`Guard`)**: three modes — `OFF`, `OBSERVE` (record anomalies without interrupting), and fail-closed `BLOCK_KILL` (immediately kills and locks the target process if launched without an aligned persona or if an app update queries an unaudited signal outside the baseline). Includes a searchable Audited Baseline inspector (167 Claude / 154 ChatGPT signals), reversible user whitelist, 6-Gate inspector, and incident feed.
-   - **Ledger (`Ledger`)**: read-only extraction of target staging caches (Sentry breadcrumbs/tags/envelopes, Datadog `last_view_event`, Bootstrap / Model / Statsig caches) and bodyguard HTTP response events persisted to local SQLite `ledger.db` with historical upload drift detection, collapsible cards, and one-tap Markdown export (zero target-dir residue).
+   - **Bodyguard (`Guard`)**: `OFF`, `OBSERVE`, and fail-closed `BLOCK_KILL`, hardened with direct-package obfuscated LSPosed (Irena / JingMatrix) dispatch frame attribution; covers the latest audited baselines (`Claude v1.261224.19` 224 signals / `Duet v1.261223.17` 184 signals / `ChatGPT v1.2026.349` 250 signals), reversible user whitelist, and multi-gate checks.
+   - **Ledger (`Ledger`)**: read-only extraction of target staging caches (Sentry, Datadog, Bootstrap, Model, Statsig) and bodyguard incidents persisted to local SQLite `ledger.db` as an objective persona-decoupled ledger with collapsible cards and one-tap Markdown export (zero target-dir residue).
    - **Diagnostics (`6D`)**: 2×3 health matrix across Stealth, Integrity, Network/Location, Identity Chain, Account/Session, and Permissions/Sensors.
 
 The eye at the right of the title masks sensitive values (AID, SIM, model, fingerprint, IP, account ids). It only changes what is drawn; writes and verdicts are unaffected.
@@ -241,7 +241,7 @@ Tap `scan`. The network card probes from the shell side:
 - **line**: residential or datacenter IP;
 - **DNS**: whether foreign domains resolve to fake-ip;
 - **IPv6**: whether external IPv6 leaks;
-- **UDP**: whether STUN / UDP egress matches TCP;
+- **UDP**: compares STUN and TCP egress. DNS fallback is informational. Inconclusive results show "Unknown";
 - **node**: whether target domains hit the proxy rules;
 - **always-on VPN**: the system switch.
 
@@ -253,23 +253,31 @@ Notes:
 - If IP exit does not match the region, the node is in another country. Change the node, or select the node's country.
 - `DNS unread` means one lookup failed; it is not a leak. Scan again; if it stays unread, check the VPN DNS.
 
-## Data cleanup and local identity
+## Data cleanup, account containers and rebirth
 
-### Clear data
+### Clear data and account rebirth
 
-**Data cleanup → clear data**:
+**Data cleanup → Clear**:
 
-- scans the target's internal/external directories for every Android user and lists the real paths in the confirmation dialog;
-- stops the target;
-- runs `pm clear` for every user that has the target installed;
-- removes external `Android/data`, `media` and `obb` directories;
-- reads back leftover file counts and only reports success when they are zero.
+- scans the target's internal/external sandbox sizes across every Android user and domain-matched browser Cookie/WebStorage hits, listing real paths in the confirmation dialog;
+- stops the target and companion (`Duet`), runs `pm clear` (resetting Android Keystore2 keys), and removes external `Android/data`, `media`, and `obb` directories;
+- when the browser option is enabled, surgically clears only target-domain (`claude.ai` / `chatgpt.com`) Cookies and WebStorage across Chromium / Gecko browsers without touching other websites or Google Play services;
+- rotates salted software identifiers / Android ID and verifies zero residual files before reporting success.
 
-A privileged channel is required; root is the reliable path, while Shizuku may be denied
-`pm clear` by the system and the app reports that failure.
-It does not touch Google Play services, the Play Store or the browser. Site data for claude.ai / chatgpt.com inside a browser must be cleared in that browser.
+**Standalone Account Rebirth Flow** (starting fresh after a ban — never restore a banned account's snapshot):
 
-**This is destructive and has no automatic backup.** The target will usually ask you to sign in again.
+1. Run **Data cleanup** to wipe sandbox, Keystore2, companion, and browser cookies and mint fresh salted IDs.
+2. Switch to a clean proxy node / fresh IP in the target region and verify IP Guard passes.
+3. For a single ban, staying on native hardware TEE without model spoofing is typically sufficient; if the device hits repeated risk blocks or already spoofs model, switch device profile under **Model → Hardware Attestation Key** with `TEESimulator-RS` and a valid `keybox.xml` or RKP issuer (`Duck-ToolBox`, `rkp-mini`, `TeeForge-CD`).
+4. Sign in with clean credentials; once stable, open **Backup & Version Lock → Backup Current**, then **Tag** and **Pin** the new container.
+
+### Account container snapshots and direct multi-account switching
+
+Open **Backup & Version Lock** from the target version pill. Each target supports up to **100 local snapshots** bundling APKs, CE/DE/External sandboxes, companion `Duet`, persona space, network settings, and salted IDs, plus zero-reboot Play Store update locking:
+
+1. **Create containers**: After Account A is signed in and stable, tap **Backup Current**, add a **Tag** (e.g. `Main US`), and **Pin** it to protect against auto-pruning (empty sandboxes trigger a confirmation guard).
+2. **Direct multi-account switch (no pre-clean needed)**: Back up current Account B first if you want to keep its latest chats, then tap **Restore (Full)** directly on Account A's snapshot. ClaudeWilson atomically replaces the sandbox, isolates/co-restores `Duet`, wipes target-domain browser cookies, and restores Account A's persona & salted ID — then simply switch your VPN node to Account A's region before opening the app.
+3. **Do not run Data Cleanup before switching**: `pm clear` wipes the app's Android Keystore2 master key and invalidates encrypted login sessions inside same-version snapshots; only run Data Cleanup when creating a brand-new account or doing Account Rebirth.
 
 ### Reset local identity
 
@@ -362,21 +370,24 @@ app/src/com/walter/claudewilson/
 ├── PersonaPanel.java            6-tile persona workbench, region writes, IPv6 policy sync
 ├── PersonaEditSheets.java       device / SIM / GPS map / IPv6 bottom sheets
 ├── NetworkPanel.java            network card and one-tap probe/fix
-├── DataCleanPanel.java          staged data clean UI (paired with DataClean.java)
-├── AppVisibilitySheet.java      HMA-preset app visibility groups
+├── DataCleanPanel.java          data clean UI (paired with DataClean.java multi-browser scoped wipe)
+├── VersionGuardSheet.java       zero-reboot version lock & 100-slot account containers (TargetVersionStore / PlayStoreLockHelper)
+├── KeyboxSheets.java            offline keybox.xml validator/importer & signer status (TrickyStoreSync)
+├── AppVisibilitySheet.java      built-in app visibility presets (OAuth & Play Billing preserved)
 ├── TargetViewPanel.java         target view, HTTP ledger & 5-dim staging diagnostics
-├── LedgerDb.java / LedgerIngestor.java  SQLite v2 diagnostic & upload ledger
+├── Bridge.java / IpGuardDaemon.java / ShellNetworkProbe.java  0ms IP Guard daemon & split-routing probes
+├── LedgerDb.java / LedgerIngestor.java  SQLite v2 diagnostic & objective upload ledger
 ├── RegionActions.java           baseline snapshot, subscription, restore
 ├── EnvSession.java              region transaction state (phase/token/baseline)
 ├── RootShell.java / ShizukuShell.java   unified root / Shizuku command channel
-├── SystemBuild.java             build and operator property scripts
-├── model/                       pure data and rules (62 files, zero android.*)
+├── SystemBuild.java             build, partition & attestation property scripts
+├── model/                       pure data and rules (72 files, zero android.*)
 ├── rule/                        pure probe rules (36 files)
 ├── platform/                    the only device collection layer (5 files)
-└── hook/                        Vector module & native cloak bridge (21 files)
+└── hook/                        Vector module, update lock & native cloak bridge (22 files)
 app/jni/
 └── cwpersona.c                  ARM64 16KB BTI/PAC native cloak (libcwpersona.so)
-tools/target_watch/              build & selftest baselines + hook coverage registry (3 JSON)
+tools/target_watch/              baselines, coverage registry, glossary & gate metadata (7 JSON)
 docs/index.html                  GitHub Pages interactive UX preview website
 ```
 
@@ -521,7 +532,7 @@ cd app
 python test.py
 ```
 
-They cover model / rule / state machine / modern proxy rules / diagnostic parsers / shell-command construction and need no device. Current count: 837 assertions (moves with releases).
+They cover model / rule / state machine / modern proxy rules / account containers / keybox validation / obfuscated LSPosed attribution / diagnostic parsers / shell-command construction and need no device. Current count: 1,007 assertions (moves with releases).
 
 Install:
 
@@ -549,11 +560,14 @@ Support levels:
 ## Known limits
 
 - Play Integrity verdict, hCaptcha, Codex device keys, account graph and server-side risk control are **server-side values**; local hooks cannot change them.
-- TEE / StrongBox / hardware attestation can be observed, not forged.
+- TEE / StrongBox hardware attestation: native hardware TEE is used directly when not spoofing model; when spoofing model, pair with an external re-signing module (`TEESimulator-RS` recommended) plus an RKP issuer (`Duck-ToolBox` / `rkp-mini` / `TeeForge-CD`) or valid `keybox.xml`. ClaudeWilson validates/imports keys offline and aligns partition/patch properties without forging server root certificates.
+- In-app camera capture and EXIF: `Camera2` and image `EXIF` metadata (real camera make/model, timezone offset, GPS) are not automatically stripped yet; disable camera GPS tags/watermarks and prefer screenshots when spoofing model or region.
+- Claude CLI inside Termux: `com.termux` runs under an independent UID as a native Linux/Node.js process outside the registered Android target UID guard and LSPosed hooks. Enable Android system "Always-on VPN + Block connections without VPN" and align `TZ`/`LANG` manually when running CLI in Termux.
 - Direct inline `svc #0` raw syscalls and native `posix_spawn` are outside user-mode PLT/GOT hooks (standard libc `open`/`openat`/`fopen`/`getifaddrs`/`dl_iterate_phdr`/`__system_property_*` are covered by `libcwpersona.so`).
 - `/system/bin/su` remains on disk: KernelSU's direct-su architecture. Hiding it inside the target is not the same as removing the file.
 - Closing the region restores the **baseline of the first apply**, not "the previous region" and not factory settings.
 - A region change discards the current space's manual SIM overrides; they are not restored if the apply fails.
+- Upgrading users are advised to perform a **soft reboot** after installing over older releases so updated hooks load cleanly.
 
 ## Community
 

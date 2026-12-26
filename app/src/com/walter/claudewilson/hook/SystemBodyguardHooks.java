@@ -113,7 +113,7 @@ final class SystemBodyguardHooks {
                         if (spec == null || !spec.hooksEnabled()) {
                             return;
                         }
-                        if (!isTargetLocked(spec.id())) {
+                        if (!isTargetLocked(spec)) {
                             return;
                         }
                         param.setResult(Integer.valueOf(START_ABORTED));
@@ -125,6 +125,7 @@ final class SystemBodyguardHooks {
                     "startActivity",
                     "startActivityAsUser",
                     "startActivityWithFeature",
+                    "startActivityAndWait",
             };
             for (String name : methods) {
                 try {
@@ -160,8 +161,17 @@ final class SystemBodyguardHooks {
                             return;
                         }
                         long now = System.currentTimeMillis();
-                        MEM_LOCKS.put(spec.id(), Long.valueOf(now));
-                        CACHE.remove(spec.id());
+                        TargetSpec primary = TargetRegistry.primaryOf(spec);
+                        MEM_LOCKS.put(primary.id(), Long.valueOf(now));
+                        CACHE.remove(primary.id());
+                        for (TargetSpec comp : TargetRegistry.companions(primary)) {
+                            MEM_LOCKS.put(comp.id(), Long.valueOf(now));
+                            CACHE.remove(comp.id());
+                        }
+                        if (!primary.id().equals(spec.id())) {
+                            MEM_LOCKS.put(spec.id(), Long.valueOf(now));
+                            CACHE.remove(spec.id());
+                        }
                     } catch (Throwable ignored) {
                     }
                 }
@@ -188,7 +198,7 @@ final class SystemBodyguardHooks {
                         if (spec == null || !spec.hooksEnabled()) {
                             return;
                         }
-                        if (!isTargetLocked(spec.id())) {
+                        if (!isTargetLocked(spec)) {
                             return;
                         }
                         // Never short-circuit foreground activity launches here: Android 15+
@@ -217,7 +227,18 @@ final class SystemBodyguardHooks {
         }
     }
 
-    private static boolean isTargetLocked(String targetId) {
+    private static boolean isTargetLocked(TargetSpec spec) {
+        if (spec == null) {
+            return false;
+        }
+        if (isTargetIdLocked(spec.id())) {
+            return true;
+        }
+        TargetSpec primary = TargetRegistry.primaryOf(spec);
+        return primary != null && !primary.id().equals(spec.id()) && isTargetIdLocked(primary.id());
+    }
+
+    private static boolean isTargetIdLocked(String targetId) {
         long now = System.currentTimeMillis();
         CachedLock cached = CACHE.get(targetId);
         if (cached != null && (now - cached.checkedAt) < CACHE_TTL_MS) {
@@ -240,6 +261,9 @@ final class SystemBodyguardHooks {
             return 0L;
         }
         long mtime = file.lastModified();
+        if (!file.canRead()) {
+            return mtime;
+        }
         try (FileInputStream in = new FileInputStream(file)) {
             byte[] buf = new byte[32];
             int n = in.read(buf);

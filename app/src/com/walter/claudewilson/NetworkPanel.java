@@ -36,6 +36,7 @@ final class NetworkPanel extends UiSection {
     private LinearLayout cardHost;
 
     private static volatile NetworkAssessment.Result lastResult;
+    private static volatile String prevEgressIp = "";
     private static volatile String lastRaw;
     private static volatile String lastEvalRegion = "";
     private static volatile String lastEvalTargetId = "";
@@ -519,10 +520,15 @@ final class NetworkPanel extends UiSection {
                 NetworkAssessment.Result result = NetworkAssessment.evaluate(
                         raw, getSharedPreferences("apply", 0), expNow,
                         target.displayName(), tables, target.id());
+                String oldIp = lastEgressIp();
                 lastRaw = raw;
                 lastEvalRegion = expNow == null ? "" : expNow;
                 lastEvalTargetId = target.id();
                 lastResult = result;
+                String newIp = result != null && result.egIp != null ? result.egIp.trim() : "";
+                if (oldIp != null && !oldIp.isEmpty() && !newIp.isEmpty() && !oldIp.equals(newIp)) {
+                    prevEgressIp = oldIp;
+                }
                 lastProbeAt = android.os.SystemClock.elapsedRealtime();
                 final boolean bodyguardSynced = new RootActions(getApplicationContext())
                         .reconcileNetworkProbe(target, activeUid, expNow, result, tables);
@@ -621,6 +627,43 @@ final class NetworkPanel extends UiSection {
     static String lastEgressCc() {
         NetworkAssessment.Result r = lastResult;
         return r != null && r.egCc != null && !r.egCc.isEmpty() ? r.egCc : null;
+    }
+
+    /** Returns the last scanned egress IP address, or null. */
+    static String lastEgressIp() {
+        NetworkAssessment.Result r = lastResult;
+        return r != null && r.egIp != null && !r.egIp.isEmpty() ? r.egIp : null;
+    }
+
+    /**
+     * Returns the most recent distinct egress IP observed prior to {@link #lastEgressIp()},
+     * falling back to persisted {@code apply.net_iphist} across process restarts.
+     */
+    static String previousEgressIp(Context ctx) {
+        String cur = lastEgressIp();
+        if (cur == null) cur = "";
+        String mem = prevEgressIp;
+        if (mem != null && !mem.isEmpty() && !mem.equals(cur)) {
+            return mem;
+        }
+        if (ctx != null) {
+            try {
+                String hist = ctx.getApplicationContext()
+                        .getSharedPreferences("apply", 0)
+                        .getString("net_iphist", "");
+                if (hist != null && !hist.isEmpty()) {
+                    String[] parts = hist.split(",");
+                    for (int i = parts.length - 1; i >= 0; i--) {
+                        String cand = parts[i] == null ? "" : parts[i].trim();
+                        if (!cand.isEmpty() && !cand.equals(cur)) {
+                            return cand;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return "";
     }
 
     // =========================================================================

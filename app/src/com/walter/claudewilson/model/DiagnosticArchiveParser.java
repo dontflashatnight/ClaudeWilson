@@ -199,6 +199,40 @@ public final class DiagnosticArchiveParser {
         if (respCache != null && !respCache.isEmpty()) {
             parseChatGptRespCache(respCache, nowMs, sigByKey);
         }
+        String revCat = raw.get("revenuecat_prefs");
+        if (revCat != null && !revCat.isEmpty()) {
+            String sf = parseStorefrontCountry(revCat);
+            if (!sf.isEmpty()) {
+                putSig(sigByKey, CAT_RESPONSE, "revenuecat_storefront", sf, "revenuecat:prefs", nowMs);
+            }
+        }
+        String bsAttempt = raw.get("block_store_attempt");
+        if (bsAttempt != null && !bsAttempt.trim().isEmpty()) {
+            putSig(sigByKey, CAT_RUNTIME, "block_store_attempt",
+                    "attempted (" + clip(bsAttempt.trim(), 32) + ")", "no_backup:block_store", nowMs);
+        }
+        String exitCensus = raw.get("process_exit_census");
+        if (exitCensus != null && !exitCensus.trim().isEmpty()) {
+            String summary = summarizeExitCensus(exitCensus);
+            if (!summary.isEmpty()) {
+                putSig(sigByKey, CAT_CRASH, "process_exit_census", summary,
+                        "datastore:exit_census", nowMs);
+            }
+        }
+        String rumSwitch = raw.get("rum_switch");
+        if (rumSwitch != null && !rumSwitch.trim().isEmpty()) {
+            String first = firstLineTrimmed(rumSwitch);
+            if (!first.isEmpty()) {
+                putSig(sigByKey, CAT_DATADOG, "datadog_rum_switch", first,
+                        "no_backup:rum_switch", nowMs);
+            }
+        }
+        String compDuet = raw.get("companion_duet");
+        if (compDuet != null && !compDuet.trim().isEmpty()
+                && !"not-installed".equals(compDuet.trim())) {
+            putSig(sigByKey, CAT_RUNTIME, "companion_duet_state",
+                    clip(compDuet.trim().replace('\n', ' '), 120), "companion:aibo", nowMs);
+        }
 
         List<HttpEvent> events = new ArrayList<HttpEvent>(httpByKey.values());
         if (events.size() > 1) {
@@ -743,6 +777,48 @@ public final class DiagnosticArchiveParser {
                         (bytes / 1024L) + " KB", "response:statsig", nowMs);
             }
         }
+    }
+
+    /** Extracts 2-letter Play storefront ISO code from RevenueCat prefs XML or plain token. */
+    public static String parseStorefrontCountry(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        int gt = raw.indexOf('>');
+        String cand = raw;
+        if (gt >= 0) {
+            int lt = raw.indexOf('<', gt + 1);
+            cand = lt > gt ? raw.substring(gt + 1, lt) : raw.substring(gt + 1);
+        }
+        cand = cand.trim().toUpperCase(Locale.ROOT);
+        if (cand.length() == 2
+                && cand.charAt(0) >= 'A' && cand.charAt(0) <= 'Z'
+                && cand.charAt(1) >= 'A' && cand.charAt(1) <= 'Z') {
+            return cand;
+        }
+        return "";
+    }
+
+    private static String summarizeExitCensus(String raw) {
+        String first = firstLineTrimmed(raw);
+        if (first.isEmpty()) return "";
+        boolean hasReported = raw.contains("reported_through_epoch_ms");
+        int colon = first.indexOf(':');
+        if (colon > 0) {
+            String sizePart = first.substring(colon + 1).trim();
+            return (hasReported ? "reported" : "present") + " (" + sizePart + "B)";
+        }
+        return hasReported ? "reported" : clip(first, 48);
+    }
+
+    private static String firstLineTrimmed(String raw) {
+        if (raw == null) return "";
+        int n = raw.length();
+        int i = 0;
+        while (i < n && raw.charAt(i) <= ' ') i++;
+        if (i >= n) return "";
+        int nl = raw.indexOf('\n', i);
+        int end = nl < 0 ? n : nl;
+        while (end > i && raw.charAt(end - 1) <= ' ') end--;
+        return raw.substring(i, end);
     }
 
     /** Extracts balanced top-level JSON objects from text that may include binary headers. */

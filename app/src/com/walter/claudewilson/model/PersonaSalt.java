@@ -208,6 +208,33 @@ public final class PersonaSalt {
         return out;
     }
 
+    /**
+     * Preserves the host device's real firmware identity when device spoofing is OFF
+     * ({@code deviceSpoofed == false}), so {@code Build.FINGERPRINT}, {@code Build.ID},
+     * {@code Build.VERSION.INCREMENTAL}, and {@code Build.VERSION.SECURITY_PATCH} stay 100%
+     * consistent with the phone's real hardware TEE {@code osPatchLevel} (no synthetic build
+     * scrambling and no wrong-region CSC suffix). On custom ROMs ({@code userdebug}/{@code eng} or
+     * {@code test-keys}/{@code dev-keys}), only the trailing build-type/tags segment is normalized
+     * to {@code user/release-keys}.
+     */
+    public static String[] nativePassthroughDeviceRow(String[] hostRow) {
+        if (hostRow == null || hostRow.length < 14) {
+            return hostRow;
+        }
+        String[] out = hostRow.clone();
+        String fp = out[8];
+        if (fp != null && !fp.isEmpty()) {
+            int lastColon = fp.lastIndexOf(':');
+            if (lastColon > 0) {
+                String tail = fp.substring(lastColon + 1);
+                if (!"user/release-keys".equals(tail)) {
+                    out[8] = fp.substring(0, lastColon + 1) + "user/release-keys";
+                }
+            }
+        }
+        return out;
+    }
+
     private static String derivePatchFromBuildId(String id, String fallback) {
         if (id != null && id.matches("[A-Z0-9]{4}\\.\\d{6}\\.[A-Za-z0-9.]+")) {
             int yy = Integer.parseInt(id.substring(5, 7));

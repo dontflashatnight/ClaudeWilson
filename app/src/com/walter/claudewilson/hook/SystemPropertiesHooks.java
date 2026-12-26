@@ -79,6 +79,25 @@ final class SystemPropertiesHooks {
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook systemproperties: " + t);
         }
+        // ChatGPT v1.2026.349+: Java wrapper around libopenai_system_properties.so (__system_property_read)
+        try {
+            Class<?> nsp = XposedHelpers.findClassIfExists(
+                    "com.openai.platform.android.NativeSystemProperties", loader);
+            if (nsp != null) {
+                XposedBridge.hookAllMethods(nsp, "read",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.args.length == 0 || param.args[0] == null) return;
+                        String key = String.valueOf(param.args[0]);
+                        String value = resolve(config, key);
+                        if (value != null) {
+                            param.setResult(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /**
@@ -122,7 +141,17 @@ final class SystemPropertiesHooks {
             if (bb != null && !bb.isEmpty()) out.put("gsm.version.baseband", bb);
             String odm = resolve(config, "ro.boot.product.hardware.sku");
             if (odm != null && !odm.isEmpty()) out.put("ro.boot.product.hardware.sku", odm);
+            String dateUtc = resolve(config, "ro.build.date.utc");
+            if (dateUtc != null && !dateUtc.isEmpty()) out.put("ro.build.date.utc", dateUtc);
+            String chip = resolve(config, "ro.hardware.chipname");
+            if (chip != null && !chip.isEmpty()) out.put("ro.hardware.chipname", chip);
+            String cl = resolve(config, "ro.build.changelist");
+            if (cl != null && !cl.isEmpty()) out.put("ro.build.changelist", cl);
         }
+        if (!out.containsKey("ro.boot.flash.locked")) out.put("ro.boot.flash.locked", "1");
+        if (!out.containsKey("ro.boot.vbmeta.device_state")) out.put("ro.boot.vbmeta.device_state", "locked");
+        if (!out.containsKey("ro.boot.verifiedbootstate")) out.put("ro.boot.verifiedbootstate", "green");
+        if (!out.containsKey("ro.build.version.codename")) out.put("ro.build.version.codename", "REL");
         return out;
     }
 
@@ -164,6 +193,33 @@ final class SystemPropertiesHooks {
                 if (sku == null || sku.isEmpty()) sku = config.build.get("DEVICE");
                 return sku;
             }
+            if ("ro.product.brand_for_attestation".equals(key)) return config.build.get("BRAND");
+            if ("ro.product.manufacturer_for_attestation".equals(key)) return config.build.get("MANUFACTURER");
+            if ("ro.product.device_for_attestation".equals(key)) return config.build.get("DEVICE");
+            if ("ro.product.name_for_attestation".equals(key)) return config.build.get("PRODUCT");
+            if ("ro.product.model_for_attestation".equals(key)) return config.build.get("MODEL");
+            if ("ro.build.date.utc".equals(key)) {
+                String patch = config.build.get("VERSION.SECURITY_PATCH");
+                if (patch == null || patch.isEmpty()) {
+                    patch = config.props.get("ro.build.version.security_patch");
+                }
+                long utc = com.walter.claudewilson.model.PersonaSynth.syntheticBuildDateUtc(patch);
+                if (utc > 0L) return String.valueOf(utc);
+            }
+            if ("ro.hardware.chipname".equals(key)) {
+                String soc = config.props.get("ro.soc.model");
+                if (soc != null && !soc.isEmpty()) return soc;
+            }
+            if ("ro.build.changelist".equals(key)) {
+                String inc = config.build.get("VERSION.INCREMENTAL");
+                if (inc != null && !inc.isEmpty()) return inc;
+            }
+        }
+        if (value == null) {
+            if ("ro.boot.flash.locked".equals(key)) return "1";
+            if ("ro.boot.vbmeta.device_state".equals(key)) return "locked";
+            if ("ro.boot.verifiedbootstate".equals(key)) return "green";
+            if ("ro.build.version.codename".equals(key)) return "REL";
         }
         if (value == null && key.endsWith(".build.fingerprint") && key.startsWith("ro.")) {
             value = config.props.get("ro.build.fingerprint");

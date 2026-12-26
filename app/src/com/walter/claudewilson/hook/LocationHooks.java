@@ -102,11 +102,12 @@ final class LocationHooks {
             return;
         }
         classLoader = loader;
+        byte[] sessionKey = com.walter.claudewilson.model.CryptoSignalNoise.randomKey32();
         boolean forceCoarse = "coarse".equalsIgnoreCase(config.locationAccuracyMode);
         finePlan = new LocationPlan(config.latitude, config.longitude,
-                config.locationSeed, forceCoarse);
+                config.locationSeed, forceCoarse, sessionKey);
         coarsePlan = new LocationPlan(config.latitude, config.longitude,
-                config.locationSeed, true);
+                config.locationSeed, true, sessionKey);
         StringBuilder trace = new StringBuilder();
         try {
             Class<?> manager = XposedHelpers.findClass("android.location.LocationManager", loader);

@@ -420,7 +420,7 @@ final class LedgerDb extends SQLiteOpenHelper {
                 stmt.execute();
                 written++;
             }
-            if (written > 0 && ++obsWritesSincePrune >= PRUNE_INTERVAL) {
+            if (written > 0 && (written >= MAX_OBS_PER_SPACE / 4 || ++obsWritesSincePrune >= PRUNE_INTERVAL)) {
                 obsWritesSincePrune = 0;
                 pruneObservationsLocked(db, targetId, u, now);
             }
@@ -634,7 +634,7 @@ final class LedgerDb extends SQLiteOpenHelper {
                 db.insertWithOnConflict("target_http_events", null, cv,
                         SQLiteDatabase.CONFLICT_IGNORE);
             }
-            if (++httpWritesSincePrune >= PRUNE_INTERVAL) {
+            if (events.size() >= MAX_HTTP_EVENTS_PER_SPACE / 4 || ++httpWritesSincePrune >= PRUNE_INTERVAL) {
                 httpWritesSincePrune = 0;
                 long cutoff = System.currentTimeMillis() - RETENTION_MS;
                 db.delete("target_http_events", "target_id=? AND user_id=? AND occurred_at<?",
@@ -719,7 +719,7 @@ final class LedgerDb extends SQLiteOpenHelper {
                 stmt.execute();
                 written++;
             }
-            if (written > 0 && ++diagWritesSincePrune >= PRUNE_INTERVAL) {
+            if (written > 0 && (written >= MAX_DIAG_SIGNALS_PER_SPACE / 4 || ++diagWritesSincePrune >= PRUNE_INTERVAL)) {
                 diagWritesSincePrune = 0;
                 long cutoff = System.currentTimeMillis() - RETENTION_MS;
                 db.delete("target_diag_signals", "target_id=? AND user_id=? AND last_seen<?",

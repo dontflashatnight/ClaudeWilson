@@ -302,9 +302,10 @@ final class SystemLocationHooks {
         if (mtime >= 0L) {
             HookConfig cfg = HookConfig.load(spec);
             if (cfg != null && cfg.hasLocation()) {
+                byte[] sessionKey = com.walter.claudewilson.model.CryptoSignalNoise.randomKey32();
                 loaded = new Policy(
-                        new LocationPlan(cfg.latitude, cfg.longitude, cfg.locationSeed, false),
-                        new LocationPlan(cfg.latitude, cfg.longitude, cfg.locationSeed, true));
+                        new LocationPlan(cfg.latitude, cfg.longitude, cfg.locationSeed, false, sessionKey),
+                        new LocationPlan(cfg.latitude, cfg.longitude, cfg.locationSeed, true, sessionKey));
             }
         }
         CACHE.put(pkg, new CachedPolicy(file.getPath(), mtime, now, loaded));

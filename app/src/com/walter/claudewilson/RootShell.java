@@ -478,6 +478,13 @@ public final class RootShell {
                         .append(targetPkg).append(userOpt)
                         .append(" --locales ").append(locale)
                         .append(") >/dev/null 2>&1 || true; ");
+                for (String compPkg : companionPackages(targetPkg)) {
+                    bg.append("(pm path ").append(pmUser).append(compPkg)
+                            .append(" >/dev/null 2>&1 && cmd locale set-app-locales ")
+                            .append(compPkg).append(userOpt)
+                            .append(" --locales ").append(locale)
+                            .append(") >/dev/null 2>&1 || true; ");
+                }
                 if (hasBrowser) {
                     bg.append("(pm path ").append(pmUser).append(browserPkg)
                             .append(" >/dev/null 2>&1 && cmd locale set-app-locales ")
@@ -485,6 +492,11 @@ public final class RootShell {
                             .append(" --locales ").append(locale)
                             .append(") >/dev/null 2>&1 || true; ");
                 }
+                bg.append("(pm path ").append(pmUser).append(CREDENTIAL_MANAGER_PKG)
+                        .append(" >/dev/null 2>&1 && cmd locale set-app-locales ")
+                        .append(CREDENTIAL_MANAGER_PKG).append(userOpt)
+                        .append(" --locales ").append(locale)
+                        .append(") >/dev/null 2>&1 || true; ");
             }
             bg.append("exit $CW_TZ_RC; } >/dev/null 2>&1 & CW_BG_PID=$!");
             command.raw(bg.toString());
@@ -495,12 +507,24 @@ public final class RootShell {
                 command.step("locale-target", wrappedLocaleCall("locale-target",
                         "cmd locale set-app-locales " + targetPkg + userOpt + " --locales " + locale,
                         root));
+                for (String compPkg : companionPackages(targetPkg)) {
+                    command.step("locale-companion",
+                            "(pm path " + (userOpt.isEmpty() ? "" : userOpt.trim() + " ") + compPkg
+                                    + " >/dev/null 2>&1 && cmd locale set-app-locales "
+                                    + compPkg + userOpt + " --locales " + locale
+                                    + ") >/dev/null 2>&1 || true");
+                }
                 if (hasBrowser) {
                     command.step("locale-browser", wrappedLocaleCall("locale-browser",
                             "cmd locale set-app-locales " + browserPkg + userOpt
                                     + " --locales " + locale,
                             root));
                 }
+                command.step("locale-credman",
+                        "(pm path " + (userOpt.isEmpty() ? "" : userOpt.trim() + " ") + CREDENTIAL_MANAGER_PKG
+                                + " >/dev/null 2>&1 && cmd locale set-app-locales "
+                                + CREDENTIAL_MANAGER_PKG + userOpt + " --locales " + locale
+                                + ") >/dev/null 2>&1 || true");
             }
         }
         if (root && device != null && buildChanged) {
@@ -609,14 +633,26 @@ public final class RootShell {
                     "(pm path " + userOpt.trim() + (userOpt.isEmpty() ? "" : " ") + targetPkg
                             + " >/dev/null 2>&1 && cmd locale set-app-locales "
                             + targetPkg + userOpt
-                            + " --locales empty) || echo SKIP:locale-target-reset");
+                            + " --locales '') || echo SKIP:locale-target-reset");
+            for (String compPkg : companionPackages(targetPkg)) {
+                command.step("locale-companion-reset",
+                        "(pm path " + userOpt.trim() + (userOpt.isEmpty() ? "" : " ") + compPkg
+                                + " >/dev/null 2>&1 && cmd locale set-app-locales "
+                                + compPkg + userOpt
+                                + " --locales '') || echo SKIP:locale-companion-reset");
+            }
             if (browserPkg != null && ShellQuote.packageName(browserPkg)) {
                 command.step("locale-browser-reset",
                         "(pm path " + userOpt.trim() + (userOpt.isEmpty() ? "" : " ") + browserPkg
                                 + " >/dev/null 2>&1 && cmd locale set-app-locales "
                                 + browserPkg + userOpt
-                                + " --locales empty) || echo SKIP:locale-browser-reset");
+                                + " --locales '') || echo SKIP:locale-browser-reset");
             }
+            command.step("locale-credman-reset",
+                    "(pm path " + userOpt.trim() + (userOpt.isEmpty() ? "" : " ") + CREDENTIAL_MANAGER_PKG
+                            + " >/dev/null 2>&1 && cmd locale set-app-locales "
+                            + CREDENTIAL_MANAGER_PKG + userOpt
+                            + " --locales '') || echo SKIP:locale-credman-reset");
         }
         java.util.List<SubRestore> targets = resolveSubTargets(sub, origSim, allSubs);
         if (!targets.isEmpty() || (activeSlotProps != null && activeSlotProps.length >= 3)) {
@@ -658,6 +694,10 @@ public final class RootShell {
         command.step("build-restore", root
                 ? "sh -c " + ShellQuote.quote(SystemBuild.restoreScript(origSim))
                 : "echo SKIP:build-restore shell-channel");
+        if (root) {
+            command.step("tricky-restore",
+                    "sh -c " + ShellQuote.quote(TrickyStoreSync.restoreScript()));
+        }
         command.step("auto-detection-restore", autoTimeZoneCmd(autoFlag == 1));
         String output = run(command.done("REVERT:DONE").build());
         observeCarrierDenial(output);
@@ -936,6 +976,13 @@ public final class RootShell {
                         .append(targetPkg).append(userOpt)
                         .append(" --locales ").append(locale)
                         .append(") >/dev/null 2>&1 || true; ");
+                for (String compPkg : companionPackages(targetPkg)) {
+                    sb.append("(pm path ").append(pmUser).append(compPkg)
+                            .append(" >/dev/null 2>&1 && cmd locale set-app-locales ")
+                            .append(compPkg).append(userOpt)
+                            .append(" --locales ").append(locale)
+                            .append(") >/dev/null 2>&1 || true; ");
+                }
             }
             if (browserPkg != null && ShellQuote.packageName(browserPkg)) {
                 sb.append("(pm path ").append(pmUser).append(browserPkg)
@@ -944,9 +991,30 @@ public final class RootShell {
                         .append(" --locales ").append(locale)
                         .append(") >/dev/null 2>&1 || true; ");
             }
+            sb.append("(pm path ").append(pmUser).append(CREDENTIAL_MANAGER_PKG)
+                    .append(" >/dev/null 2>&1 && cmd locale set-app-locales ")
+                    .append(CREDENTIAL_MANAGER_PKG).append(userOpt)
+                    .append(" --locales ").append(locale)
+                    .append(") >/dev/null 2>&1 || true; ");
         }
         sb.append("echo OK");
         return run(sb.toString(), 512, 15000L);
+    }
+
+    static final String CREDENTIAL_MANAGER_PKG = "com.android.credentialmanager";
+
+    static java.util.List<String> companionPackages(String targetPkg) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        com.walter.claudewilson.model.TargetSpec spec =
+                com.walter.claudewilson.model.TargetRegistry.byPackage(targetPkg);
+        if (spec == null) return out;
+        for (com.walter.claudewilson.model.TargetSpec comp
+                : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+            if (ShellQuote.packageName(comp.packageName())) {
+                out.add(comp.packageName());
+            }
+        }
+        return out;
     }
 
     /**

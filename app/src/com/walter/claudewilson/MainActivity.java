@@ -6,6 +6,7 @@ import android.os.Bundle;
 
 /** Lifecycle and runtime permissions only. */
 public final class MainActivity extends Activity {
+    private static final int REQ_IMPORT_KEYBOX = 4109;
     private static final String[] PERMISSIONS = {
             android.Manifest.permission.READ_PHONE_STATE};
     private static final String ACTION_SERVICE_STATE = "android.intent.action.SERVICE_STATE";
@@ -229,8 +230,104 @@ public final class MainActivity extends Activity {
         }
     }
 
+    void launchKeyboxPicker() {
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.content.Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,
+                    new String[] {"text/xml", "application/xml", "text/plain", "*/*"});
+            startActivityForResult(intent, REQ_IMPORT_KEYBOX);
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(this,
+                    Lang.t("无法打开系统文件选择器", "Cannot open document picker"),
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int resultCode,
+                                              android.content.Intent data) {
+        super.onActivityResult(req, resultCode, data);
+        if (req == REQ_IMPORT_KEYBOX && resultCode == RESULT_OK
+                && data != null && data.getData() != null && dashboard != null) {
+            dashboard.onKeyboxFilePicked(data.getData());
+        }
+    }
+
     @Override public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
         dashboard.rescan();
+    }
+
+    @Override public void dump(String prefix, java.io.FileDescriptor fd,
+                               java.io.PrintWriter writer, String[] args) {
+        boolean cwUi = false;
+        if (args != null) {
+            for (String a : args) {
+                if ("cw-ui".equals(a)) {
+                    cwUi = true;
+                    break;
+                }
+            }
+        }
+        if (cwUi && writer != null) {
+            writer.println("CW_UI_BEGIN target=" + Targets.current().id());
+            java.util.List<android.view.View> roots = new java.util.ArrayList<android.view.View>();
+            try {
+                Class<?> wmg = Class.forName("android.view.WindowManagerGlobal");
+                Object inst = wmg.getMethod("getInstance").invoke(null);
+                java.lang.reflect.Field f = wmg.getDeclaredField("mViews");
+                f.setAccessible(true);
+                Object views = f.get(inst);
+                if (views instanceof java.util.List) {
+                    for (Object o : (java.util.List<?>) views) {
+                        if (o instanceof android.view.View) {
+                            roots.add((android.view.View) o);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (roots.isEmpty() && getWindow() != null && getWindow().getDecorView() != null) {
+                roots.add(getWindow().getDecorView());
+            }
+            for (int i = 0; i < roots.size(); i++) {
+                dumpUiView(writer, roots.get(i), i);
+            }
+            writer.println("CW_UI_END");
+            return;
+        }
+        super.dump(prefix, fd, writer, args);
+    }
+
+    private static void dumpUiView(java.io.PrintWriter w, android.view.View v, int winIdx) {
+        if (v == null || v.getVisibility() != android.view.View.VISIBLE) {
+            return;
+        }
+        if (v instanceof android.widget.TextView) {
+            CharSequence cs = ((android.widget.TextView) v).getText();
+            if (cs != null) {
+                String t = cs.toString().replace('\n', ' ').replace('\r', ' ').trim();
+                if (!t.isEmpty()) {
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    int x1 = loc[0];
+                    int y1 = loc[1];
+                    int x2 = x1 + v.getWidth();
+                    int y2 = y1 + v.getHeight();
+                    if (x2 > x1 && y2 > y1) {
+                        w.println("CW_UI_NODE\t" + winIdx + "\t[" + x1 + "," + y1 + "]["
+                                + x2 + "," + y2 + "]\t" + v.isClickable() + "\t" + t);
+                    }
+                }
+            }
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                dumpUiView(w, vg.getChildAt(i), winIdx);
+            }
+        }
     }
 
     @Override protected void onDestroy() {

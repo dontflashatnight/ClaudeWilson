@@ -1,0 +1,2274 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "HW-20261119-001",
+      "signal_id": "api:Landroid/net/ConnectivityManager;->getLinkProperties",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): NetworkHooks.installLinkPropertiesHooks() already hooks android.net.LinkProperties#getHttpProxy (returning null) along with getInterfaceName, getAllInterfaceNames, getLinkAddresses, getAllLinkAddresses, getAddresses, getAllAddresses, getRoutes, getAllRoutes, and toString. Hooking ConnectivityManager.getLinkProperties itself to return null would break Voice SDK handover and normal networking; keeping sanitization on LinkProperties getters works uniformly for both getLinkProperties(Network) and NetworkCallback.onLinkPropertiesChanged. Consider registering api:Landroid/net/ConnectivityManager;->getLinkProperties as covered/ignored in tools/target_watch/hook_coverage_registry.json.",
+        "confidence": "high",
+        "evidence_summary": "Called only by ao.t1.l(boolean, d80.b3) (R8-merged class implementing d80.t4, Anthropic's first-party Voice SDK multi-path network handover controller). It calls ConnectivityManager.getLinkProperties(Network.fromNetworkHandle(j3)) solely to check `linkProperties.getHttpProxy() != null` before allowing a backup socket dial/handover on an alternate network handle. It does not read interface names, IPs, DNS, or emit LinkProperties fields to telemetry, and LinkProperties.getHttpProxy() is already hooked to return null in app/src/com/walter/claudewilson/hook/NetworkHooks.java.",
+        "hook_spec": "No new hook required. Existing LinkProperties.getHttpProxy() hook in app/src/com/walter/claudewilson/hook/NetworkHooks.java already returns null, so ao.t1.l sees no HTTP proxy on the candidate network.",
+        "proposed_files": [],
+        "signal_id": "api:Landroid/net/ConnectivityManager;->getLinkProperties",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Voice SDK getLinkProperties proxy check only; getHttpProxy already hooked"
+    },
+    {
+      "id": "HW-20261119-002",
+      "signal_id": "api:Landroid/telephony/SubscriptionManager;->getDefaultDataSubscriptionId",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): SubscriptionManager.getDefaultDataSubscriptionId() is a standard API 24+ slot-ID accessor returning a local integer subscription ID (or INVALID_SUBSCRIPTION_ID = -1). Spoofing it would break TelephonyManager.createForSubscriptionId() on dual-SIM devices without improving privacy or persona coherence.",
+        "confidence": "high",
+        "evidence_summary": "Called only in cp.u1 case 17 (on receiver d80.k, Anthropic's Voice SDK Android connectivity monitor) as the subId argument to TelephonyManager.createForSubscriptionId(SubscriptionManager.getDefaultDataSubscriptionId()) in order to check isDataEnabled() and !isNetworkRoaming() for cellular handover gating (CellularAsks). The subscription ID integer is never serialized or sent to any telemetry/risk SDK and carries no carrier/region identity on its own.",
+        "hook_spec": "No hook required. Local subscription slot index only; actual SIM/carrier identity getters on SubscriptionInfo and TelephonyManager are already hooked in TelephonyHooks.java.",
+        "proposed_files": [],
+        "signal_id": "api:Landroid/telephony/SubscriptionManager;->getDefaultDataSubscriptionId",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Voice SDK getDefaultDataSubscriptionId handover gating only"
+    },
+    {
+      "id": "HW-20261119-003",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->createForSubscriptionId",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): TelephonyManager.createForSubscriptionId(int) (API 24+) returns a TelephonyManager instance of the same android.telephony.TelephonyManager class, so all XposedBridge.hookAllMethods(TelephonyManager.class, ...) hooks installed by TelephonyHooks.java automatically apply to the returned subscription-scoped instance.",
+        "confidence": "high",
+        "evidence_summary": "Called only in cp.u1 case 17 (on receiver d80.k, Anthropic's Voice SDK connectivity monitor) to obtain a subscription-scoped TelephonyManager for querying isDataEnabled() and isNetworkRoaming() before requesting a backup cellular link during a WiFi voice call. It is a factory method that does not collect or transmit identity signals itself, and any identity getters called on its return value are already intercepted by TelephonyHooks.java.",
+        "hook_spec": "No hook required on createForSubscriptionId itself; keep spoofing on TelephonyManager getter methods in TelephonyHooks.java so both default and subId-scoped instances return consistent persona values.",
+        "proposed_files": [],
+        "signal_id": "api:Landroid/telephony/TelephonyManager;->createForSubscriptionId",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Voice SDK createForSubscriptionId factory; methods already hooked"
+    },
+    {
+      "id": "HW-20261119-004",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->isDataEnabled",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): TelephonyManager.isDataEnabled() (API 26+) reflects the user's Mobile Data system switch. Forcing it to true when mobile data is actually disabled would cause Voice SDK CellularAsks to repeatedly request unavailable cellular links and emit anomalous net_cell_refused / none_seen_mobile_data_on errors.",
+        "confidence": "high",
+        "evidence_summary": "Called only by Anthropic's Voice SDK connectivity controller (d80.k via cp.u1 case 17 for WiFi-to-cellular handover gating, and d80.c case 0 storing the boolean in d80.s4.c for Voice call-quality diagnostic metric `none_seen_mobile_data_on` in d80.l4.r). Mobile data enabled/disabled is a generic user setting that does not leak region, carrier/SIM identity, device fingerprint, root, or VPN state.",
+        "hook_spec": "No hook required. Non-identifying boolean transport preference used by Voice SDK call-handover diagnostics.",
+        "proposed_files": [],
+        "signal_id": "api:Landroid/telephony/TelephonyManager;->isDataEnabled",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Voice SDK isDataEnabled connectivity setting"
+    },
+    {
+      "id": "HW-20261119-005",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->isNetworkRoaming",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): TelephonyManager.isNetworkRoaming() is a stable public API (since API 1, no runtime permission required). Using XposedBridge.hookAllMethods(tm, \"isNetworkRoaming\", ...) in TelephonyHooks.java intercepts both the public 0-arg isNetworkRoaming() and hidden/SystemApi isNetworkRoaming(int subId) overloads without hidden-API reflection, and automatically covers subscription-scoped instances created via TelephonyManager.createForSubscriptionId(int). No native or model schema changes are required.",
+        "confidence": "medium",
+        "evidence_summary": "Called in cp.u1 case 17 (on receiver d80.k, Anthropic's first-party Voice SDK connectivity controller) as `!telephonyManagerCreateForSubscriptionId.isNetworkRoaming()` to gate cellular handover (`CellularAsks`, indirectly reflected in Voice diagnostics `net_cell_came` / `net_cell_refused` in d80.l4.r). While not directly exported by a named third-party risk SDK in v1.261117.19, TelephonyHooks.java currently spoofs SIM and network operators/countries to the same home persona (`simOperator == netOperator`, `simCountryIso == netCountryIso`) without hooking `isNetworkRoaming()`. On a device with a physically roaming foreign SIM, `isNetworkRoaming()` returns true, directly contradicting the spoofed home-network telephony identity.",
+        "hook_spec": "In app/src/com/walter/claudewilson/hook/TelephonyHooks.java inside install(ClassLoader, HookConfig), compute `boolean roaming = !config.simCountryIso.isEmpty() && !config.netCountryIso.isEmpty() && !config.simCountryIso.equalsIgnoreCase(config.netCountryIso);` (false whenever SIM and network match the spoofed home region) and call `hook(trace, tm, \"isNetworkRoaming\", roaming);` via XposedBridge.hookAllMethods with PRIORITY_HIGHEST. Optionally record `roaming=<true|false>` in app/src/com/walter/claudewilson/hook/SelfCheck.java for live verification; no model/ or selftest/SelfTest.java schema change is required since HookConfig already carries simCountryIso and netCountryIso.",
+        "proposed_files": [
+          "app/src/com/walter/claudewilson/hook/TelephonyHooks.java",
+          "app/src/com/walter/claudewilson/hook/SelfCheck.java"
+        ],
+        "signal_id": "api:Landroid/telephony/TelephonyManager;->isNetworkRoaming",
+        "verdict": "ACTIONABLE_HOOK"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Implemented TelephonyManager.isNetworkRoaming hook in TelephonyHooks.java"
+    },
+    {
+      "id": "HW-20261119-006",
+      "signal_id": "native:access",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libsqliteJni.so"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): No native hook needed for libsqliteJni.so. Java-layer android.system.Os.access is already hooked in RootArtifactHooks.java for root-artifact hiding; hooking libc access() globally for SQLite would add overhead with no benefit.",
+        "confidence": "high",
+        "evidence_summary": "Imported exclusively by libsqliteJni.so (bundled SQLite3 JNI library for AndroidX Room/SQLite, exporting sqlite3_* symbols). Binary string inspection confirms zero references to /proc/, /sys/, /system/, su, magisk, frida, xposed, ro.*, or gsm.*; `access` is standard SQLite POSIX VFS (`unixAccess`) checking app-private database/WAL/journal files.",
+        "hook_spec": "No hook required. Standard SQLite POSIX VFS file existence/permission check on app-private DB files.",
+        "proposed_files": [],
+        "signal_id": "native:access",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libsqliteJni.so SQLite POSIX VFS access"
+    },
+    {
+      "id": "HW-20261119-007",
+      "signal_id": "native:lstat",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libsentry.so",
+        "native_lib:libsqliteJni.so"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): No native hook needed. Java-layer android.system.Os.lstat is already hooked in RootArtifactHooks.java, and cwpersona.c already sanitizes /proc/self/maps, smaps, status, and stat via open/openat/fopen.",
+        "confidence": "high",
+        "evidence_summary": "Imported only by libsentry.so (upstream github:getsentry/sentry-native crash handler with libunwindstack-ndk/Crashpad minidump backend) and libsqliteJni.so (bundled SQLite3 JNI). Binary inspection confirms neither library references root paths or collects spoofable device/network/SIM identity via lstat; lstat is used solely for Sentry crash-cache/attachment file housekeeping and SQLite unixFullPathname symlink resolution.",
+        "hook_spec": "No hook required. Standard Sentry native crash handler and SQLite Unix VFS file-stat boilerplate.",
+        "proposed_files": [],
+        "signal_id": "native:lstat",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libsentry.so/libsqliteJni.so file housekeeping lstat"
+    },
+    {
+      "id": "HW-20261119-008",
+      "signal_id": "native:ptrace",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libsentry.so"
+      ],
+      "triage": {
+        "compat_notes": "Android 13-17 (API 33-37): No native hook needed. app/jni/cwpersona.c already zeroes TracerPid in /proc/*/status reads so procfs-based tracer detection remains clean.",
+        "confidence": "high",
+        "evidence_summary": "Imported exclusively by libsentry.so (upstream github:getsentry/sentry-native with libunwindstack-ndk/Crashpad minidump capture). ptrace is standard Sentry native crash-handler/minidump machinery used to inspect crashing thread registers/memory, not anti-tamper/anti-fraud telemetry or spoofable device/network/SIM identity collection.",
+        "hook_spec": "No hook required. Standard Sentry native crash-reporter internals.",
+        "proposed_files": [],
+        "signal_id": "native:ptrace",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libsentry.so upstream sentry-native crash handler ptrace"
+    },
+    {
+      "id": "HW-20261119-009",
+      "signal_id": "native:stat",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libsentry.so",
+        "native_lib:libsqliteJni.so"
+      ],
+      "triage": {
+        "compat_notes": "N/A (no hook required). On Android 13-17, hooking libc stat globally for SQLite/Sentry local storage would add overhead and risk breaking crash-database file locking or SQLite VFS; Java-side Os.stat/Os.lstat root-artifact hiding is already covered in app/src/com/walter/claudewilson/hook/RootArtifactHooks.java.",
+        "confidence": "high",
+        "evidence_summary": "ELF64 analysis of split_config.arm64_v8a.apk shows stat is strictly library storage boilerplate in both libs: (1) in libsentry.so (upstream getsentry/sentry-native 0.16.6, inproc backend), all 7 PLT call sites (0x6e2e0..0x6f0c0) reside in sentry_path_unix.c local crash-database/envelope file-locking (open/flock/fstat/stat), path-type/size checks (stat/lstat/unlink/rmdir/realpath), and envelope buffer reads—not root-path scanning or identity collection; (2) in libsqliteJni.so, stat appears only as a .rela.dyn GOT entry (0x10e630) inside SQLite3's os_unix.c aSyscall[] VFS table alongside access/fstat/unlink/mkdir/lstat. Neither reports device/network/SIM identity.",
+        "hook_spec": "No hook needed; standard crash-reporter and SQLite local VFS file operations.",
+        "proposed_files": [],
+        "signal_id": "native:stat",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libsentry.so/libsqliteJni.so storage VFS stat"
+    },
+    {
+      "id": "HW-20261119-010",
+      "signal_id": "native:uname",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libsentry.so"
+      ],
+      "triage": {
+        "compat_notes": "N/A (no hook required). On Android 13-17, ClaudeWilson anchors OS/SDK version to the host (HookContext.HOST_SDK_INT/HOST_RELEASE) and does not model kernel release strings in personas.txt. Note: on custom/rooted kernels whose uts.release contains vendor/ROM tokens (e.g. -lineage/-ksu), those kernel strings could appear in native-crash contexts.os.version, but scrubbing uname would also require coherent hooks across /proc/version, android.system.Os.uname, and System.getProperty(\"os.version\") and is outside the current device/SIM/network persona scope.",
+        "confidence": "medium",
+        "evidence_summary": "ELF64 analysis of libsentry.so (upstream getsentry/sentry-native 0.16.6, inproc backend, bundled via io.sentry:sentry-android-ndk with active Claude DSN o1158394.ingest.us.sentry.io/4507346684477440) shows a single PLT call to uname at 0x55ab4 inside sentry__get_os_context() (0x55a74, called once from 0x57214 during sentry_init). It writes uts.sysname (\"Linux\"), uts.release (host kernel release), and uts.version (kernel build string) into fallback native crash contexts.os (name/version/build) followed by /etc/os-release and /usr/lib/os-release probes. This is standard upstream Sentry native crash-reporter OS context boilerplate and does not collect spoofable device model/brand/fingerprint, network, or SIM identity (Sentry's persistent installation_id is already tracked in ClaudeChecklist.java).",
+        "hook_spec": "No hook needed; standard sentry-native crash-reporter OS context boilerplate (host kernel metadata, not device/network/SIM identity).",
+        "proposed_files": [],
+        "signal_id": "native:uname",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libsentry.so upstream sentry-native crash context uname"
+    },
+    {
+      "id": "HW-20261119-011",
+      "signal_id": "path:/proc/cpuinfo",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libopus_jni.so"
+      ],
+      "triage": {
+        "compat_notes": "N/A (no hook required). On Android 13-17 (arm64-v8a), /proc/cpuinfo is read locally by libopus_jni.so solely for ARM SIMD capability detection; altering or blocking it would only risk degrading Opus audio encode/decode performance.",
+        "confidence": "high",
+        "evidence_summary": "ELF64 analysis of libopus_jni.so (JNI wrapper exporting only Java_com_anthropic_opus_OpusEncoder_nativeEncoderApi and OpusDecoder_nativeDecoderApi, compiled from upstream opus-1.5.2) shows a single ADR reference to /proc/cpuinfo (.rodata 0xa657) at 0x51b1c, immediately followed by fopen mode \"r\" (0x51b28) and token checks for \" edsp\" (0x51b84), \" neon\" (0x51b8c), and \" asimd\" (0x51b98). This is verbatim upstream Opus celt/arm/armcpu.c (opus_select_arch) ARM SIMD feature detection for audio DSP optimization; nothing is persisted or transmitted.",
+        "hook_spec": "No hook needed; upstream Opus 1.5.2 local SIMD feature detection.",
+        "proposed_files": [],
+        "signal_id": "path:/proc/cpuinfo",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libopus_jni.so Opus 1.5.2 ARM SIMD /proc/cpuinfo detection"
+    },
+    {
+      "id": "HW-20261119-012",
+      "signal_id": "prop:ro.build.changelist",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libvoice_io.so"
+      ],
+      "triage": {
+        "compat_notes": "N/A (no hook required). On Android 13-17, Google Oboe reads ro.build.changelist locally to work around AAudio MMAP silence bugs on specific Samsung firmware builds; spoofing this property risks breaking voice audio capture/playback.",
+        "confidence": "high",
+        "evidence_summary": "ELF64 analysis of libvoice_io.so (Anthropic VoiceIo JNI audio layer backed by Google Oboe for com/anthropic/webrtc/apm/VoiceIo) shows a single ADRP+ADD reference to ro.build.changelist (.rodata 0x160d1) at 0x39dac inside oboe::QuirksManager::isMMapSafe (adjacent to \"OboeAudio\", \"isMMapSafe\", and \"QuirksManager::%s() Requested stream configuration would result in silence on this device. Switching off MMAP.\"). This is upstream Oboe audio-hardware quirk detection, not telemetry, risk scoring, or device-identity reporting.",
+        "hook_spec": "No hook needed; upstream Google Oboe QuirksManager local audio-stream tuning.",
+        "proposed_files": [],
+        "signal_id": "prop:ro.build.changelist",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libvoice_io.so Google Oboe QuirksManager ro.build.changelist"
+    },
+    {
+      "id": "HW-20261119-013",
+      "signal_id": "prop:ro.hardware.chipname",
+      "target": "claude",
+      "first_seen_version": "1.261117.19 (26111719)",
+      "seen_in_versions": [
+        "26111719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libvoice_io.so"
+      ],
+      "triage": {
+        "compat_notes": "N/A (no hook required). On Android 13-17, Google Oboe reads ro.hardware.chipname locally to apply SoC-specific audio driver workarounds (Exynos/Qualcomm mono conversion and MMAP safety); spoofing it risks silent or distorted voice streams.",
+        "confidence": "high",
+        "evidence_summary": "ELF64 analysis of libvoice_io.so (com/anthropic/webrtc/apm/VoiceIo backed by Google Oboe) shows a single ADRP+ADD reference to ro.hardware.chipname (.rodata 0x16fc6) at 0x39cc4 inside oboe::QuirksManager (SamsungExynosDeviceQuirks / QualcommDeviceQuirks, alongside \"exynos9810\", \"isConversionNeeded\", \"QuirksManager::%s() using stereo internally to avoid broken mono\", and \"isMMapSafe\"). This is pure upstream Oboe audio-tuning boilerplate and does not collect or transmit device/network/SIM identity.",
+        "hook_spec": "No hook needed; upstream Google Oboe QuirksManager local SoC audio quirk detection.",
+        "proposed_files": [],
+        "signal_id": "prop:ro.hardware.chipname",
+        "verdict": "LIBRARY_NOISE"
+      },
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "libvoice_io.so Google Oboe QuirksManager ro.hardware.chipname"
+    },
+    {
+      "id": "HW-20261122-001",
+      "signal_id": "store:shared_prefs/webview_profiles.xml",
+      "target": "claude",
+      "first_seen_version": "1.261120.19 (26112019)",
+      "seen_in_versions": [
+        "26112019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "IsolatedWebViewProfile local profile map; wiped by pm clear, no new hook required"
+    },
+    {
+      "id": "HW-20261129-001",
+      "signal_id": "api:Landroid/hardware/SensorManager;->getSensorList",
+      "target": "claude",
+      "first_seen_version": "1.261127.19 (26112719)",
+      "seen_in_versions": [
+        "26112719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_BOUNDARY",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "DeviceFacts sensor_names_sha256 hardware cohort hash (name|vendor only, no readings/calibration); real device cohort is clean"
+    },
+    {
+      "id": "HW-20261129-002",
+      "signal_id": "api:Landroid/system/Os;->uname",
+      "target": "claude",
+      "first_seen_version": "1.261127.19 (26112719)",
+      "seen_in_versions": [
+        "26112719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_BOUNDARY",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "DeviceFacts kernel_release truncated by ^\\d+\\.\\d+(\\.\\d+)?(-android\\d+)? (strips -ksu/-lineage suffixes)"
+    },
+    {
+      "id": "HW-20261129-003",
+      "signal_id": "path:/proc/self/statm",
+      "target": "claude",
+      "first_seen_version": "1.261127.19 (26112719)",
+      "seen_in_versions": [
+        "26112719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Lg57/f process memory/ANR sampler (/proc/self/statm alongside stat and wchan)"
+    },
+    {
+      "id": "HW-20261129-004",
+      "signal_id": "path:/sys/devices/system/cpu/cpu",
+      "target": "claude",
+      "first_seen_version": "1.261127.19 (26112719)",
+      "seen_in_versions": [
+        "26112719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_BOUNDARY",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "DeviceFacts cpu_max_freqs_khz hardware cohort; spoofing contradicts real SoC/GPU"
+    },
+    {
+      "id": "HW-20261210-001",
+      "signal_id": "api:Landroid/net/ConnectivityManager;->getAllNetworks",
+      "target": "claude",
+      "first_seen_version": "1.261207.19 (26120719)",
+      "seen_in_versions": [
+        "26120719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "MadeWidgetWorker (h80/f) widget online check; inspects NetworkCapabilities.hasCapability(15=NOT_VPN) which NetworkHooks already forces true"
+    },
+    {
+      "id": "HW-20261210-002",
+      "signal_id": "api:Landroid/os/Build;->SUPPORTED_64_BIT_ABIS",
+      "target": "claude",
+      "first_seen_version": "1.261207.19 (26120719)",
+      "seen_in_versions": [
+        "26120719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Dead Android < 11 low-RAM WebView ABI guard (k76/gz, SDK_INT < 30 unreachable on minSdk=32); no persona leak"
+    },
+    {
+      "id": "HW-20261210-003",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getSimState",
+      "target": "claude",
+      "first_seen_version": "1.261207.19 (26120719)",
+      "seen_in_versions": [
+        "26120719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Device lock / SIM-lock readiness check (h83/bx.BB: isDeviceSecure && simState not in {PIN,PUK,NET_LOCKED}); no carrier/region leak"
+    },
+    {
+      "id": "HW-20261210-004",
+      "signal_id": "perm:android.permission.DETECT_SCREEN_RECORDING",
+      "target": "claude",
+      "first_seen_version": "1.261207.19 (26120719)",
+      "seen_in_versions": [
+        "26120719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Android 15 screen recording callback companion to DETECT_SCREEN_CAPTURE; non-persona UI capability"
+    },
+    {
+      "id": "HW-20261210-005",
+      "signal_id": "perm:android.permission.USE_PINNED_WINDOWING_LAYER",
+      "target": "claude",
+      "first_seen_version": "1.261207.19 (26120719)",
+      "seen_in_versions": [
+        "26120719"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Android 17 (targetSdk=37) pinned windowing layer UI permission; non-persona capability"
+    },
+    {
+      "id": "HW-20261212-001",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isEnabled",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-002",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isLe2MPhySupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-003",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isLeAudioBroadcastSourceSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-004",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isLeAudioSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-005",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isLeCodedPhySupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-006",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isLeExtendedAdvertisingSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-007",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isLePeriodicAdvertisingSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-008",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isMultipleAdvertisementSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-009",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isOffloadedFilteringSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-010",
+      "signal_id": "api:Landroid/bluetooth/BluetoothAdapter;->isOffloadedScanBatchingSupported",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-011",
+      "signal_id": "api:Landroid/content/pm/InstallSourceInfo;->getInitiatingPackageName",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-012",
+      "signal_id": "api:Landroid/content/pm/InstallSourceInfo;->getInitiatingPackageSigningInfo",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-013",
+      "signal_id": "api:Landroid/content/pm/InstallSourceInfo;->getPackageSource",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-014",
+      "signal_id": "api:Landroid/net/LinkProperties;->getDnsServers",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-015",
+      "signal_id": "api:Landroid/net/wifi/WifiInfo;->getFrequency",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-016",
+      "signal_id": "api:Landroid/net/wifi/WifiInfo;->getLinkSpeed",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-017",
+      "signal_id": "api:Landroid/net/wifi/WifiInfo;->getRssi",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-018",
+      "signal_id": "api:Landroid/net/wifi/WifiInfo;->getWifiStandard",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-019",
+      "signal_id": "api:Landroid/os/Build$VERSION;->MEDIA_PERFORMANCE_CLASS",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-020",
+      "signal_id": "api:Landroid/os/Build$VERSION;->PREVIEW_SDK_INT",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-021",
+      "signal_id": "api:Landroid/os/Build;->BOOTLOADER",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-022",
+      "signal_id": "api:Landroid/os/Build;->ODM_SKU",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-023",
+      "signal_id": "api:Landroid/os/Build;->STRONGBOX_MANUFACTURER",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_BOUNDARY",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-024",
+      "signal_id": "api:Landroid/os/Build;->STRONGBOX_MODEL",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_BOUNDARY",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-025",
+      "signal_id": "api:Landroid/os/Build;->getRadioVersion",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-026",
+      "signal_id": "api:Landroid/system/Os;->lstat",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-027",
+      "signal_id": "api:Landroid/telephony/SubscriptionManager;->getDefaultSubscriptionId",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-028",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getActiveModemCount",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-029",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getCardIdForDefaultEuicc",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-030",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getDataState",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-031",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getMmsUserAgent",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-032",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getPhoneCount",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-033",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getSignalStrength",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-034",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getSupportedModemCount",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-035",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getTypeAllocationCode",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-036",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->hasIccCard",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-037",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->isDataCapable",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-038",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->isDataRoamingEnabled",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-039",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->isSmsCapable",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-040",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->isVoiceCapable",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261212-041",
+      "signal_id": "perm:android.permission.REQUEST_PASSWORD_COMPLEXITY",
+      "target": "claude",
+      "first_seen_version": "1.261210.19 (26121019)",
+      "seen_in_versions": [
+        "26121019"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00"
+    },
+    {
+      "id": "HW-20261213-001",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->is5GHzBandSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-002",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->is60GHzBandSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-003",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->is6GHzBandSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-004",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isEasyConnectSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-005",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isEnhancedOpenSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-006",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isEnhancedPowerReportingSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-007",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isP2pSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-008",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isPreferredNetworkOffloadSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-009",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isStaApConcurrencySupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-010",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isTdlsSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-011",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isWapiSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-012",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isWifiStandardSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-013",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isWpa3SaeSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-014",
+      "signal_id": "api:Landroid/net/wifi/WifiManager;->isWpa3SuiteBSupported",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked in WifiHooks.installCapabilityHooks + PersonaSynth.wifiCapabilitySupport (two-tier WAPI/capability alignment); verified by host + dual-device tests"
+    },
+    {
+      "id": "HW-20261213-015",
+      "signal_id": "perm:android.permission.RUN_USER_INITIATED_JOBS",
+      "target": "claude",
+      "first_seen_version": "1.261211.19 (26121119)",
+      "seen_in_versions": [
+        "26121119"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Standard Android 14+ user-initiated download job permission; archived as IGNORED_NOISE"
+    },
+    {
+      "id": "HW-20261221-001",
+      "signal_id": "api:Landroid/hardware/SensorManager;->getAngleChange",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Compose UI tilt/parallax animation in e99.bc_; confirmed non-risk noise"
+    },
+    {
+      "id": "HW-20261221-002",
+      "signal_id": "api:Landroid/hardware/SensorManager;->getRotationMatrixFromVector",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Compose UI rotation matrix helper in e99.bc_; confirmed non-risk noise"
+    },
+    {
+      "id": "HW-20261221-003",
+      "signal_id": "api:Landroid/telephony/TelephonyManager;->getManufacturerCode",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooked alongside getTypeAllocationCode() when device model is spoofed (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-001",
+      "signal_id": "api:Landroid/net/Network;->bindSocket",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Redirects non-active Network.bindSocket onto active VPN network (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-002",
+      "signal_id": "api:Landroid/net/Network;->openConnection",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Redirects underlying physical Network.openConnection('/cdn-cgi/trace', NO_PROXY) onto active VPN network (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-003",
+      "signal_id": "api:Landroid/os/ParcelFileDescriptor;->fromSocket",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Companion fd bridge for RustSystem.socket(TCP_INFO); underlying getsockopt(TCP_INFO) conquered in cwpersona.c (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-004",
+      "signal_id": "api:Landroid/os/ParcelFileDescriptor;->getFd",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Companion fd extractor for RustSystem.socket(TCP_INFO); underlying getsockopt(TCP_INFO) conquered in cwpersona.c (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-005",
+      "signal_id": "api:Landroid/se/omapi/Reader;->getName",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Aligned via SEService.getReaders() single-SIM overseas filter (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-006",
+      "signal_id": "api:Landroid/se/omapi/SEService;->getReaders",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Filters secondary SIM2 OMAPI hardware readers on single-SIM overseas personas (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-007",
+      "signal_id": "api:Lcom/anthropic/claude/rust/RustSystem;->adapter",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Native cwpersona.c dlsym inline wrapper on libvulkan.so vkGetPhysicalDeviceProperties(2) aligned to spoofed SoC GPU (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-008",
+      "signal_id": "api:Lcom/anthropic/claude/rust/RustSystem;->socket",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Native cwpersona.c inline hook on getsockopt(IPPROTO_TCP=6, TCP_INFO=11) normalizing local TUN <5ms tcpi_rtt/advmss (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-009",
+      "signal_id": "api:Ljava/net/DatagramSocket;->connect",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "1200B GREASE QUIC UDP probe (h37/d0 case 20); governed by PR #2 UDP isolation & Bodyguard iptables kill-switch (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-010",
+      "signal_id": "api:Ljava/net/DatagramSocket;->receive",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "1200B GREASE QUIC UDP probe receive; governed by PR #2 UDP isolation & Bodyguard (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-011",
+      "signal_id": "api:Ljava/net/DatagramSocket;->send",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "1200B GREASE QUIC UDP probe send; governed by PR #2 UDP isolation & Bodyguard (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-012",
+      "signal_id": "api:Ljava/net/ProxySelector;->getDefault",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Hooks ProxySelector.getDefault().select() to sanitize local HTTP/SOCKS proxies to NO_PROXY (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-013",
+      "signal_id": "api:Ljava/net/ProxySelector;->select",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Sanitizes non-DIRECT proxies to NO_PROXY in ProxySelector.select() (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-014",
+      "signal_id": "native:getsockopt",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "CLOSED",
+      "caller_scopes": [
+        "native_lib:librust_services.so",
+        "native_lib:libvoiceclient.so"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Native cwpersona.c inline hook on getsockopt(IPPROTO_TCP, TCP_INFO) eliminating local TUN Fake-IP RTT signature (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-015",
+      "signal_id": "store:__Host-ant_trusted_device",
+      "target": "claude",
+      "first_seen_version": "1.261218.19 (26121819)",
+      "seen_in_versions": [
+        "26121819"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "CLOSED",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:19-05:00",
+      "notes": "Cleared on rebirth reset via domain-scoped Chromium cookie wipe + ClaudeRiskCollector tracking + GMS Block Store sync_3 IPC isolation (v1.0.32)"
+    },
+    {
+      "id": "HW-20261222-016",
+      "signal_id": "api:Landroid/net/LinkProperties;->getDomains",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-017",
+      "signal_id": "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setAttestationChallenge",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-018",
+      "signal_id": "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setIsStrongBoxBacked",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-019",
+      "signal_id": "api:Landroid/security/keystore/KeyInfo;->getSecurityLevel",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "first_party",
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-020",
+      "signal_id": "api:Landroid/security/keystore/KeyInfo;->isInsideSecureHardware",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "first_party",
+        "third_party"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-021",
+      "signal_id": "native:__system_property_read",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libopenai_system_properties.so"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-022",
+      "signal_id": "perm:android.permission.CALL_PHONE",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-023",
+      "signal_id": "perm:android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-024",
+      "signal_id": "perm:android.permission.EXECUTE_APP_FUNCTIONS",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-025",
+      "signal_id": "perm:android.permission.MANAGE_ASSISTANT_AUDIO",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-026",
+      "signal_id": "perm:android.permission.READ_CALL_LOG",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-027",
+      "signal_id": "perm:android.permission.READ_SMS",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P1",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-028",
+      "signal_id": "prop:ro.boot.flash.locked",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libpersonaintegrity.so"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-029",
+      "signal_id": "prop:ro.boot.vbmeta.device_state",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libpersonaintegrity.so"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-030",
+      "signal_id": "prop:ro.boot.verifiedbootstate",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libpersonaintegrity.so"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-031",
+      "signal_id": "prop:ro.build.version.codename",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "native_lib:libopenai_system_properties.so",
+        "native_lib:libpersonaintegrity.so"
+      ],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-032",
+      "signal_id": "query:com.google.android.gms.tflite_dynamite",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-033",
+      "signal_id": "query:com.samsung.android.app.notes",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-034",
+      "signal_id": "query:com.samsung.android.app.reminder",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-035",
+      "signal_id": "query:com.samsung.android.calendar",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-036",
+      "signal_id": "query:com.sec.android.app.clockpackage",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-037",
+      "signal_id": "query:com.sec.android.gallery3d",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-038",
+      "signal_id": "query:com.tencent.mm",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-039",
+      "signal_id": "query:com.viber.voip",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261222-040",
+      "signal_id": "query:com.zing.zalo",
+      "target": "chatgpt",
+      "first_seen_version": "1.2026.349 (2634921)",
+      "seen_in_versions": [
+        "2634921"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [],
+      "triage": null,
+      "updated_at": "2026-12-22T21:46:44-05:00"
+    },
+    {
+      "id": "HW-20261226-001",
+      "signal_id": "store:shared_prefs/debug_secret_prefs_enc.xml",
+      "target": "claude",
+      "first_seen_version": "1.261224.19 (26122419)",
+      "seen_in_versions": [
+        "26122419"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "b91.c"
+      ],
+      "triage": {
+        "verdict": "LIBRARY_NOISE",
+        "confidence": "high",
+        "evidence_summary": "REA JADX + dexdump of Claude v1.261224.19 confirms b91.c is AndroidX EncryptedSharedPreferences for internal developer debug_secret_prefs_enc flags; empty/unused in release builds and wiped by DataClean full shared_prefs clear."
+      },
+      "updated_at": "2026-12-26T08:00:00Z",
+      "notes": "Internal debug encrypted prefs; wiped on DataClean"
+    },
+    {
+      "id": "HW-20261226-002",
+      "signal_id": "query:com.android.providers.downloads",
+      "target": "duet",
+      "first_seen_version": "1.261223.17 (26122317)",
+      "seen_in_versions": [
+        "26122317"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "h05.d",
+        "h68.d7"
+      ],
+      "triage": {
+        "verdict": "LIBRARY_NOISE",
+        "confidence": "high",
+        "evidence_summary": "Dexdump of Duet v1.261223.17 classes7.dex confirms com.android.providers.downloads(.documents) is standard Android SAF DocumentsContract URI resolution for user file/PDF attachments (matching Claude baseline since v1.261113.19)."
+      },
+      "updated_at": "2026-12-26T08:00:00Z",
+      "notes": "Standard Android SAF Downloads document provider for file/PDF picker"
+    },
+    {
+      "id": "HW-20261226-003",
+      "signal_id": "store:shared_prefs/debug_secret_prefs_enc.xml",
+      "target": "duet",
+      "first_seen_version": "1.261223.17 (26122317)",
+      "seen_in_versions": [
+        "26122317"
+      ],
+      "change_type": "ADDED",
+      "priority": "P2",
+      "state": "WONTFIX_NOISE",
+      "caller_scopes": [
+        "EncryptedSharedPreferences"
+      ],
+      "triage": {
+        "verdict": "LIBRARY_NOISE",
+        "confidence": "high",
+        "evidence_summary": "Shared Anthropic AndroidX EncryptedSharedPreferences debug_secret_prefs_enc store (identical to Claude v1.261224.19); unused in release builds and wiped on DataClean."
+      },
+      "updated_at": "2026-12-26T08:00:00Z",
+      "notes": "Internal debug encrypted prefs; wiped on DataClean"
+    }
+  ],
+  "updated_at": "2026-12-26T08:00:00Z"
+}

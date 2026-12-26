@@ -14,9 +14,13 @@ import com.walter.claudewilson.model.CheckItem;
 import com.walter.claudewilson.model.ChatGptChecklist;
 import com.walter.claudewilson.model.ClaudeChecklist;
 import com.walter.claudewilson.model.CoordinateParser;
+import com.walter.claudewilson.model.DataCleanPolicy;
 import com.walter.claudewilson.model.DiagnosticClassifier;
+import com.walter.claudewilson.model.KeyboxValidator;
+import com.walter.claudewilson.model.TrickyStorePolicy;
 import com.walter.claudewilson.model.NetworkFacts;
 import com.walter.claudewilson.model.NetworkRules;
+import com.walter.claudewilson.model.NetworkRules.UdpVerdict;
 import com.walter.claudewilson.model.PlatformFacts;
 import com.walter.claudewilson.model.PersonaSalt;
 import com.walter.claudewilson.model.PersonaSynth;
@@ -1198,8 +1202,20 @@ public final class SelfTest {
 
     private static void targetRegistryIsDataDriven() {
         TargetSpec claude = TargetRegistry.byPackage("com.anthropic.claude");
+        TargetSpec duet = TargetRegistry.byPackage("com.anthropic.aibo");
         TargetSpec chatgpt = TargetRegistry.byPackage("com.openai.chatgpt");
         check("claude registry entry", claude == TargetRegistry.CLAUDE);
+        check("duet registry entry", duet == TargetRegistry.DUET
+                && TargetRegistry.findById("duet") == TargetRegistry.DUET
+                && TargetRegistry.all().size() == 3
+                && TargetRegistry.primary().size() == 2
+                && TargetRegistry.companions(TargetRegistry.CLAUDE).contains(TargetRegistry.DUET)
+                && TargetRegistry.primaryOf(TargetRegistry.DUET) == TargetRegistry.CLAUDE
+                && !TargetRegistry.DUET.configPath().equals(TargetRegistry.CLAUDE.configPath()));
+        long buildUtc = PersonaSynth.syntheticBuildDateUtc("2025-11-05");
+        check("synthetic build date utc deterministic",
+                buildUtc > 1700000000L && buildUtc == PersonaSynth.syntheticBuildDateUtc("2025-11-05")
+                        && PersonaSynth.syntheticBuildDateUtc("invalid") == 0L);
         check("chatgpt registry entry", chatgpt == TargetRegistry.CHATGPT);
         check("unknown package is not a target",
                 TargetRegistry.byPackage("com.example.unknown") == null);
@@ -1470,6 +1486,8 @@ public final class SelfTest {
         check("cf ray is no-record", byId.get("transport.cf_ray")
                         .coverage() == CheckItem.Coverage.NO_RECORD,
                 String.valueOf(byId.get("transport.cf_ray").coverage()));
+        check("chatgpt has keystore module integrity item",
+                byId.containsKey("integrity.keystore_module"));
         for (String channel : Arrays.asList("identity", "account", "integrity",
                 "transport", "target", "system")) {
             check("channel present: " + channel, channels.contains(channel),
@@ -1716,7 +1734,7 @@ public final class SelfTest {
         check("claude tls state is observed",
                 "clean".equals(model.item("integrity.tls").value())
                         && model.item("integrity.tls").verdict()
-                        == CheckItem.Verdict.BOUNDARY,
+                        == CheckItem.Verdict.CONSISTENT,
                 model.item("integrity.tls").toString());
         check("claude model has no conflict",
                 model.verdict() != CheckItem.Verdict.CONFLICT, model.summary());
@@ -2827,6 +2845,177 @@ public final class SelfTest {
                 dirtyDims.get(DiagnosticClassifier.DIM_STEALTH).riskCount >= 1,
                 "stealthR=" + dirtyDims.get(DiagnosticClassifier.DIM_STEALTH).riskCount);
 
+        // Hard-boundary audit regression: verify build_tags, T2-linked boot/attestation,
+        // installer, selinux, strongbox, play_store/gms, tls, location.mock, permissions,
+        // and retained server-only boundaries.
+        Map<String, String> cleanData = new LinkedHashMap<String, String>();
+        cleanData.put("tls_exposed", "clean");
+        cleanData.put("installer", "com.android.vending");
+        cleanData.put("keystore_module",
+                "module=tricky_store_dir keybox=present claude=missing gms=listed vboot=green tee_broken=false kb_state=aosp-sw");
+        Snapshot lockedNativeSnap = lockedBoot(platformBase())
+                .prop("ro.build.tags", Text.of("release-keys"))
+                .selinuxEnforce(Text.of("Enforcing"))
+                .location(new LocationFacts.Builder()
+                        .mode(LocationFacts.Mode.OFF)
+                        .mock(false)
+                        .readable(true)
+                        .build())
+                .build();
+        Map<String, DiagnosticClassifier.DimensionGroup> nativeDims = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(cleanData, Collections.<String, String>emptyMap(),
+                        lockedNativeSnap, "Australia/Melbourne", "AU", false));
+        check("Native locked device has zero false hard-boundaries in Stealth and Integrity hardware checks",
+                DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_STEALTH, "system.build_tags"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.selinux"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.strongbox"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.play_store"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.gms"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.tls"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.installer"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_NETLOC, "location.mock")),
+                "buildTags=" + diagStatus(nativeDims, DiagnosticClassifier.DIM_STEALTH, "system.build_tags")
+                        + " boot=" + diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot")
+                        + " att=" + diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"));
+        check("Intact native TEE covers play_token (ST_OK) while client_attestation remains hard boundary",
+                DiagnosticClassifier.ST_OK.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.play_token"))
+                        && DiagnosticClassifier.ST_BOUNDARY.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.client_attestation"))
+                        && DiagnosticClassifier.ST_BOUNDARY.equals(diagStatus(nativeDims, DiagnosticClassifier.DIM_ACCOUNT, "account.play_country"))
+                        && nativeDims.get(DiagnosticClassifier.DIM_INTEGRITY).boundaryCount == 1,
+                "integrityBound=" + nativeDims.get(DiagnosticClassifier.DIM_INTEGRITY).boundaryCount);
+
+        // Unlocked device without keybox -> boot/attestation WARN, absent StrongBox -> BOUNDARY,
+        // test-keys + permissive SELinux + mock location -> RISK, granted permission -> WARN.
+        AttestationFacts unlockedAtt = new AttestationFacts(true, true, "TEE", 2,
+                false, true, 150000, 202503, "[1, 2]", "b550781e", "", "");
+        Snapshot unlockedSnap = base()
+                .prop("ro.build.tags", Text.of("test-keys"))
+                .prop("ro.boot.flash.locked", Text.of("0"))
+                .prop("ro.boot.verifiedbootstate", Text.of("orange"))
+                .prop("ro.boot.vbmeta.device_state", Text.of("unlocked"))
+                .selinuxEnforce(Text.of("Permissive"))
+                .platform(new PlatformFacts(true, unlockedAtt, false, 0, true, true, false,
+                        Text.of(""), Text.of(""), false))
+                .location(new LocationFacts.Builder()
+                        .mode(LocationFacts.Mode.HIGH)
+                        .providers("gps")
+                        .mock(true)
+                        .readable(true)
+                        .build())
+                .permissions(new PermissionFacts.Builder()
+                        .put("location.fine", true, true)
+                        .put("microphone", true, false)
+                        .put("screen_capture", true, true)
+                        .appOp("location.fine", "ignore")
+                        .appOp("location.coarse", "ignore")
+                        .readable(true)
+                        .build())
+                .build();
+        Map<String, String> noKbData = new LinkedHashMap<String, String>();
+        noKbData.put("tls_exposed", "exposed");
+        noKbData.put("keystore_module",
+                "module=TEESimulator keybox=absent claude=gen gms=gen vboot=orange tee_broken=false");
+        Map<String, DiagnosticClassifier.DimensionGroup> unlockedDims = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(noKbData, Collections.<String, String>emptyMap(),
+                        unlockedSnap, "Asia/Seoul", "KR", false));
+        check("Test-keys, permissive SELinux, mock location, and granted permission are no longer masked by BOUNDARY",
+                DiagnosticClassifier.ST_RISK.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_STEALTH, "system.build_tags"))
+                        && DiagnosticClassifier.ST_WARN.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot"))
+                        && DiagnosticClassifier.ST_WARN.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"))
+                        && DiagnosticClassifier.ST_RISK.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.selinux"))
+                        && DiagnosticClassifier.ST_BOUNDARY.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.strongbox"))
+                        && DiagnosticClassifier.ST_WARN.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.play_store"))
+                        && DiagnosticClassifier.ST_BOUNDARY.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.tls"))
+                        && DiagnosticClassifier.ST_RISK.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_NETLOC, "location.mock"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_NETLOC, "location.appops"))
+                        && DiagnosticClassifier.ST_WARN.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_PERMS, "permission.location.fine"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_PERMS, "permission.microphone"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(unlockedDims, DiagnosticClassifier.DIM_PERMS, "permission.screen_capture")),
+                "tags=" + diagStatus(unlockedDims, DiagnosticClassifier.DIM_STEALTH, "system.build_tags")
+                        + " boot=" + diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot")
+                        + " att=" + diagStatus(unlockedDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation")
+                        + " perm=" + diagStatus(unlockedDims, DiagnosticClassifier.DIM_PERMS, "permission.location.fine"));
+
+        // Unlocked device WITH valid T2 keybox -> boot & attestation upgrade to OK;
+        // WITH aosp-sw/expired keybox -> boot & attestation escalate to RISK.
+        Map<String, String> validKbData = new LinkedHashMap<String, String>();
+        validKbData.put("keystore_module",
+                "module=TEESimulator keybox=present claude=gen aibo=gen gms=gen teesim_cfg=present kb_state=valid(2028-01-01) vboot=orange");
+        Map<String, DiagnosticClassifier.DimensionGroup> t2ReadyDims = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(validKbData, Collections.<String, String>emptyMap(),
+                        unlockedSnap, "Asia/Seoul", "KR", false));
+        check("Valid T2 keybox upgrades unlocked boot and attestation from boundary/warn to OK",
+                DiagnosticClassifier.ST_OK.equals(diagStatus(t2ReadyDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(t2ReadyDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(t2ReadyDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.keystore_module")),
+                "boot=" + diagStatus(t2ReadyDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot")
+                        + " att=" + diagStatus(t2ReadyDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"));
+
+        Map<String, String> badKbData = new LinkedHashMap<String, String>();
+        badKbData.put("keystore_module",
+                "module=TEESimulator keybox=present claude=gen teesim_cfg=present kb_state=aosp-sw vboot=orange");
+        Map<String, DiagnosticClassifier.DimensionGroup> t2BadDims = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(badKbData, Collections.<String, String>emptyMap(),
+                        unlockedSnap, "Asia/Seoul", "KR", false));
+        check("Public AOSP software test keybox escalates boot, attestation, and keystore_module to RISK",
+                DiagnosticClassifier.ST_RISK.equals(diagStatus(t2BadDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot"))
+                        && DiagnosticClassifier.ST_RISK.equals(diagStatus(t2BadDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"))
+                        && DiagnosticClassifier.ST_RISK.equals(diagStatus(t2BadDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.keystore_module")),
+                "boot=" + diagStatus(t2BadDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.boot")
+                        + " att=" + diagStatus(t2BadDims, DiagnosticClassifier.DIM_INTEGRITY, "integrity.attestation"));
+
+        // Zero-trace active payload exposes real effective values (NIC IPs, IPv6 spoof/off,
+        // SU hides, location mode) without leaving hookcheck.txt residue, while any live hook
+        // finding still takes precedence.
+        Map<String, String> effData = new LinkedHashMap<String, String>();
+        effData.put("payload_active", "true");
+        effData.put("payload_ipv6_disabled", "false");
+        effData.put("payload_ipv6_prefix", "2405:dc00:8000::");
+        effData.put("payload_appvis_strict", "true");
+        effData.put("payload_loc_enabled", "true");
+        effData.put("payload_loc_city", "Melbourne");
+        Snapshot netSnap = base()
+                .network(new NetworkFacts(true, true, "", false,
+                        Arrays.asList("wlan0", "tun0"),
+                        Arrays.asList("wlan0  192.168.1.2", "tun0  10.8.0.2"),
+                        Text.of(""), -1, false))
+                .build();
+        RiskModel effModel = ClaudeChecklist.build(effData, Collections.<String, String>emptyMap(),
+                netSnap, "Australia/Melbourne", "AU", false);
+        check("Active payload populates real target network, IPv6, SU, and location values without hookcheck",
+                "clean".equals(effModel.item("target.network_view").value())
+                        && "ifaces:wlan0".equals(effModel.item("target.network_view").note())
+                        && "192.168.1.2, 2405:dc00:8000::/64".equals(effModel.item("target.network_addresses").value())
+                        && "2405:dc00:8000::".equals(effModel.item("target.ipv6_spoof").value())
+                        && "0/10".equals(effModel.item("target.su.paths").value())
+                        && "0/17".equals(effModel.item("target.su.packages").value())
+                        && "strict".equals(effModel.item("target.su.packages").note())
+                        && "spoof:Melbourne".equals(effModel.item("location.last_request").value())
+                        && effModel.verdict() != CheckItem.Verdict.CONFLICT,
+                "addrs=" + effModel.item("target.network_addresses").value()
+                        + " v6=" + effModel.item("target.ipv6_spoof").value()
+                        + " loc=" + effModel.item("location.last_request").value());
+        effData.put("payload_ipv6_disabled", "true");
+        effData.put("payload_ipv6_prefix", "");
+        effData.put("payload_loc_enabled", "false");
+        RiskModel v6OffModel = ClaudeChecklist.build(effData, Collections.<String, String>emptyMap(),
+                netSnap, "Australia/Melbourne", "AU", false);
+        check("IPv6-disabled payload reports IPv4-only NIC address and disabled IPv6 state",
+                "192.168.1.2".equals(v6OffModel.item("target.network_addresses").value())
+                        && "disabled".equals(v6OffModel.item("target.ipv6_spoof").value())
+                        && "blocked".equals(v6OffModel.item("location.last_request").value()),
+                "addrs=" + v6OffModel.item("target.network_addresses").value()
+                        + " v6=" + v6OffModel.item("target.ipv6_spoof").value());
+        Map<String, String> leakHook = new LinkedHashMap<String, String>();
+        leakHook.put("su_paths", "2/10");
+        Map<String, DiagnosticClassifier.DimensionGroup> leakDims = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(effData, leakHook, netSnap, "Australia/Melbourne", "AU", false));
+        check("Live or stale hookcheck SU leak still overrides payload fallback to RISK",
+                DiagnosticClassifier.ST_RISK.equals(diagStatus(leakDims, DiagnosticClassifier.DIM_STEALTH, "target.su.paths")),
+                "status=" + diagStatus(leakDims, DiagnosticClassifier.DIM_STEALTH, "target.su.paths"));
+
         // Language-only Firelog/datatransport locale ("en") matches full persona tag ("en-AU"),
         // whereas language or country conflict still flags DRIFT.
         PersonaMatchEngine.PersonaSnapshot auSnap = new PersonaMatchEngine.PersonaSnapshot(
@@ -2851,6 +3040,20 @@ public final class SelfTest {
                         && countryConflict.driftCount == 1 && langConflict.driftCount == 1,
                 "ok=" + langOnlyOk.driftCount + " cc=" + countryConflict.driftCount
                         + " lang=" + langConflict.driftCount);
+    }
+
+    private static String diagStatus(Map<String, DiagnosticClassifier.DimensionGroup> dims,
+                                     String dimId, String itemId) {
+        DiagnosticClassifier.DimensionGroup g = dims.get(dimId);
+        if (g == null) {
+            return "<missing-dim>";
+        }
+        for (DiagnosticClassifier.Entry e : g.entries) {
+            if (itemId.equals(e.item.id())) {
+                return e.status;
+            }
+        }
+        return "<missing-item>";
     }
 
     private static void bodyguardEventCodecBoundsAndClassifies() {
@@ -2902,8 +3105,104 @@ public final class SelfTest {
                         && BodyguardEventCodec.isFrameworkFrame("org.matrix.vector.legacy.LegacyDelegateImpl")
                         && BodyguardEventCodec.isFrameworkFrame("Vector_")
                         && BodyguardEventCodec.isFrameworkFrame("org.lsposed.lspd.hooker.Hooker")
+                        && BodyguardEventCodec.isFrameworkFrame("com.samsung.android.feature.FeatureUtil")
+                        && BodyguardEventCodec.isFrameworkFrame("com.miui.internal.os.Native")
+                        && BodyguardEventCodec.isFrameworkFrame("W.F.L.W.v.v.XposedBridge$LegacyApiSupport")
+                        && BodyguardEventCodec.isFrameworkFrame("x.y.z.LSPosedBridge$NativeHooker")
+                        && BodyguardEventCodec.isFrameworkFrame("x.y.z.LSPosedHookCallback")
+                        && BodyguardEventCodec.isFrameworkFrame("a.b.LSPHooker_1234")
+                        && BodyguardEventCodec.isFrameworkFrame("a.b.EdHooker_99")
+                        && BodyguardEventCodec.isFrameworkFrame("a.b.Vector_7")
+                        && BodyguardEventCodec.isFrameworkFrame("XposedBridge")
                         && !BodyguardEventCodec.isFrameworkFrame("com.sift.api.DeviceInfo")
-                        && !BodyguardEventCodec.isFrameworkFrame("com.anthropic.claude.Main"));
+                        && !BodyguardEventCodec.isFrameworkFrame("com.anthropic.claude.Main")
+                        && !BodyguardEventCodec.isFrameworkFrame("com.example.FakeXposedBridgeHelper")
+                        && !BodyguardEventCodec.isFrameworkFrame("com.sdk.HookBridge")
+                        && !BodyguardEventCodec.isFrameworkFrame("com.sdk.LegacyApiSupport"));
+        check("relocatedXposedPackage extracts obfuscated bridge package and ignores no-pkg or normal classes",
+                "W.F.L.W.v.v.".equals(BodyguardEventCodec.relocatedXposedPackage("W.F.L.W.v.v.XposedBridge$LegacyApiSupport"))
+                        && "q.r.".equals(BodyguardEventCodec.relocatedXposedPackage("q.r.LSPosedContext"))
+                        && BodyguardEventCodec.relocatedXposedPackage("XposedBridge") == null
+                        && BodyguardEventCodec.relocatedXposedPackage("") == null
+                        && BodyguardEventCodec.relocatedXposedPackage(null) == null
+                        && BodyguardEventCodec.relocatedXposedPackage("com.example.FakeXposedBridgeHelper") == null);
+        check("findTargetCaller handles null, empty, out-of-bounds and null-frame stacks safely",
+                "".equals(BodyguardEventCodec.findTargetCaller(null, 3, false))
+                        && "".equals(BodyguardEventCodec.findTargetCaller(new StackTraceElement[0], 0, false))
+                        && "".equals(BodyguardEventCodec.findTargetCaller(new StackTraceElement[]{null}, -1, false))
+                        && "".equals(BodyguardEventCodec.findTargetCaller(new StackTraceElement[]{
+                                new StackTraceElement("com.anthropic.claude.Main", "run", "Main.java", 1)
+                        }, 5, false)));
+        StackTraceElement[] obfFrameworkOnlyStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1453),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks$11", "beforeHookedMethod", "BodyguardHooks.java", 502),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("W.F.L.W.v.v.a", "b", "SourceFile", 42),
+                new StackTraceElement("LSPHooker_7a9b", "start", "LSPHooker", 1),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+                new StackTraceElement("android.os.ServiceManager", "getService", "ServiceManager.java", 160),
+        };
+        check("findTargetCaller ignores obfuscated LSPosed dispatch + same-pkg helper frames on framework calls",
+                "".equals(BodyguardEventCodec.findTargetCaller(obfFrameworkOnlyStack, 3, false)));
+        StackTraceElement[] obfMultiPkgStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1453),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("Q.R.S.LSPosedContext", "dispatch", "LSPosedContext.java", 88),
+                new StackTraceElement("Q.R.S.h", "invoke", "SourceFile", 19),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+        };
+        check("findTargetCaller ignores multi-package relocated LSPosed helpers on framework calls",
+                "".equals(BodyguardEventCodec.findTargetCaller(obfMultiPkgStack, 3, false)));
+        StackTraceElement[] obfTargetCallStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1453),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks$11", "beforeHookedMethod", "BodyguardHooks.java", 502),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("W.F.L.W.v.v.a", "b", "SourceFile", 42),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+                new StackTraceElement("com.sift.api.DeviceInfo", "collect", "DeviceInfo.java", 88),
+        };
+        check("findTargetCaller still attributes real target/SDK caller beneath obfuscated LSPosed frames",
+                "c.s.a.DeviceInfo.collect".equals(
+                        BodyguardEventCodec.findTargetCaller(obfTargetCallStack, 3, false)));
+        StackTraceElement[] obfTrustedLoaderStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1453),
+                new StackTraceElement("W.F.L.W.v.v.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("com.google.android.gms.dynamite.DynamiteModule", "load", "DynamiteModule.java", 55),
+        };
+        check("findTargetCaller skips trusted dynamic loaders only when requested beneath obfuscated LSPosed frames",
+                "".equals(BodyguardEventCodec.findTargetCaller(obfTrustedLoaderStack, 3, true))
+                        && "c.g.a.g.d.DynamiteModule.loa".equals(
+                                BodyguardEventCodec.findTargetCaller(obfTrustedLoaderStack, 3, false)));
+        StackTraceElement[] shortPkgSubpkgStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1453),
+                new StackTraceElement("a.z", "dispatch", "SourceFile", 12),
+                new StackTraceElement("a.XposedBridge$LegacyApiSupport", "handleBefore", "XposedBridge.java", 120),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+                new StackTraceElement("a.b.RiskCollector", "probe", "SourceFile", 77),
+        };
+        check("findTargetCaller only skips direct same-package helpers and never swallows R8 subpackages",
+                "a.b.RiskCollector.probe".equals(
+                        BodyguardEventCodec.findTargetCaller(shortPkgSubpkgStack, 3, false)));
+        StackTraceElement[] genericSdkNameStack = new StackTraceElement[]{
+                new StackTraceElement("dalvik.system.VMStack", "getThreadStackTrace", "VMStack.java", -2),
+                new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 1841),
+                new StackTraceElement("com.walter.claudewilson.hook.BodyguardHooks", "findTargetCaller", "BodyguardHooks.java", 1453),
+                new StackTraceElement("java.lang.ProcessBuilder", "start", "ProcessBuilder.java", 1024),
+                new StackTraceElement("com.sdk.HookBridge", "exec", "HookBridge.java", 44),
+        };
+        check("findTargetCaller does not treat generic SDK class names like HookBridge as Xposed frames",
+                "c.s.HookBridge.exec".equals(
+                        BodyguardEventCodec.findTargetCaller(genericSdkNameStack, 3, false)));
         check("abbreviateCaller compacts package segments",
                 "c.s.a.DeviceInfo.read".equals(
                         BodyguardEventCodec.abbreviateCaller("com.sift.api.DeviceInfo", "read")));
@@ -3270,11 +3569,15 @@ public final class SelfTest {
         Map<String, String> raw = new LinkedHashMap<String, String>();
         raw.put(Tables.PERSONAS, text);
         List<String[]> rows = Tables.parse(raw).personas();
-        check("personas.txt contains >= 50 overseas-only verified certified devices",
-                rows.size() >= 50, "count=" + rows.size());
+        check("personas.txt contains >= 75 overseas-only verified certified devices",
+                rows.size() >= 75, "count=" + rows.size());
         Set<String> seenLabels = new LinkedHashSet<String>();
         boolean allValid = true;
         boolean noDomestic = true;
+        int countApi36 = 0;
+        int countApi35 = 0;
+        int countPatch2026 = 0;
+        int countPatch2025 = 0;
         String badRow = "";
         String domesticRow = "";
         for (String[] r : rows) {
@@ -3306,15 +3609,19 @@ public final class SelfTest {
                 badRow = "sdk mismatch " + r[0] + " rel=" + r[11] + " sdk=" + r[12];
                 break;
             }
+            if (expectedSdk == 36) countApi36++;
+            if (expectedSdk == 35) countApi35++;
             if (!r[13].matches("\\d{4}-\\d{2}-\\d{2}")) {
                 allValid = false;
                 badRow = "bad patch " + r[0] + " " + r[13];
                 break;
             }
-            String fpSuffix = ":" + r[11] + "/" + r[9] + "/" + r[10] + ":user/release-keys";
-            if (!r[8].endsWith(fpSuffix) || r[5].toLowerCase(java.util.Locale.ROOT).contains("_beta")) {
+            if (r[13].startsWith("2026-")) countPatch2026++;
+            if (r[13].startsWith("2025-")) countPatch2025++;
+            String fpExpected = r[2] + "/" + r[5] + "/" + r[4] + ":" + r[11] + "/" + r[9] + "/" + r[10] + ":user/release-keys";
+            if (!fpExpected.equals(r[8]) || r[5].toLowerCase(java.util.Locale.ROOT).contains("_beta")) {
                 allValid = false;
-                badRow = "fp/beta mismatch " + r[0] + " " + r[8];
+                badRow = "fp/beta mismatch " + r[0] + " " + r[8] + " vs " + fpExpected;
                 break;
             }
         }
@@ -3322,36 +3629,85 @@ public final class SelfTest {
                 allValid, badRow);
         check("personas.txt contains only verified overseas/global models (zero domestic CN editions)",
                 noDomestic, domesticRow);
+        check("personas.txt covers 2025-2026 Android 15/16 mainstream overseas flagships & refreshed patches",
+                countApi36 >= 20 && countApi35 >= 25 && countPatch2026 >= 20 && countPatch2025 >= 25
+                        && seenLabels.contains("pixel 10")
+                        && seenLabels.contains("pixel 10 pro")
+                        && seenLabels.contains("pixel 10 pro xl")
+                        && seenLabels.contains("pixel 10 pro fold")
+                        && seenLabels.contains("pixel 10a")
+                        && seenLabels.contains("galaxy s26 ultra")
+                        && seenLabels.contains("galaxy s26+")
+                        && seenLabels.contains("galaxy s26")
+                        && seenLabels.contains("galaxy z fold7")
+                        && seenLabels.contains("galaxy z flip7")
+                        && seenLabels.contains("galaxy s25 edge")
+                        && seenLabels.contains("galaxy s25+")
+                        && seenLabels.contains("galaxy s25")
+                        && seenLabels.contains("oneplus 15")
+                        && seenLabels.contains("oneplus 13r")
+                        && seenLabels.contains("xiaomi 15 ultra")
+                        && seenLabels.contains("xperia 1 vii")
+                        && seenLabels.contains("nothing phone 3")
+                        && seenLabels.contains("nothing 3a pro")
+                        && seenLabels.contains("zenfone 12 ultra")
+                        && seenLabels.contains("moto razr 60 ultra"),
+                "api36=" + countApi36 + " api35=" + countApi35
+                        + " p2026=" + countPatch2026 + " p2025=" + countPatch2025);
 
-        // Full-catalog synthesis coherence check across ALL curated models in personas.txt:
-        // cross -> alignToHostSdk(35) -> socFor -> bootloader -> radio -> FingerprintCoherenceProbe
+        // Full-catalog synthesis coherence check across ALL curated models in personas.txt
+        // on BOTH Android 15 (API 35) and Android 16 (API 36) host alignments:
         boolean allCoherent = true;
         String badCoherence = "";
         int rowIdx = 0;
         for (String[] r : rows) {
             rowIdx++;
             String[] crossed = PersonaSynth.cross(r, 1000L + rowIdx);
-            String[] aligned = PersonaSynth.alignToHostSdk(crossed, 35, "15", 2000L + rowIdx);
-            String[] soc = PersonaSynth.socFor(aligned[1], aligned[3], aligned[4], aligned[6], aligned[7]);
-            String bl = PersonaSynth.syntheticBootloader(aligned[2], aligned[4], aligned[3], aligned[9], aligned[10]);
-            String radio = PersonaSynth.syntheticRadioVersion(aligned[2], aligned[4], aligned[3], aligned[9], aligned[10]);
-            String mmsUa = PersonaSynth.syntheticMmsUserAgent(aligned[3]);
-            BuildValues bv = fromRow(aligned).toBuilder()
-                    .release(aligned[11])
-                    .sdkInt(35)
-                    .sdkIntFull(0)
-                    .build();
-            Finding f = new FingerprintCoherenceProbe().run(base().buildValues(bv).build());
-            if (f.status() != Status.PASS || soc == null || soc.length != 3
-                    || soc[0].isEmpty() || soc[1].isEmpty() || soc[2].isEmpty()
-                    || bl.isEmpty() || radio.isEmpty() || !mmsUa.contains(aligned[3].replaceAll("[^A-Za-z0-9._-]+", "-"))) {
-                allCoherent = false;
-                badCoherence = r[0] + " -> " + f.status() + "/" + f.reason();
-                break;
+            int[] hostSdks = {35, 36};
+            String[] hostRels = {"15", "16"};
+            for (int hi = 0; hi < hostSdks.length; hi++) {
+                String[] aligned = PersonaSynth.alignToHostSdk(crossed, hostSdks[hi], hostRels[hi], 2000L + rowIdx + hi * 100);
+                String[] soc = PersonaSynth.socFor(aligned[1], aligned[3], aligned[4], aligned[6], aligned[7]);
+                String bl = PersonaSynth.syntheticBootloader(aligned[2], aligned[4], aligned[3], aligned[9], aligned[10]);
+                String radio = PersonaSynth.syntheticRadioVersion(aligned[2], aligned[4], aligned[3], aligned[9], aligned[10]);
+                String mmsUa = PersonaSynth.syntheticMmsUserAgent(aligned[3]);
+                BuildValues bv = fromRow(aligned).toBuilder()
+                        .release(aligned[11])
+                        .sdkInt(hostSdks[hi])
+                        .sdkIntFull(hostSdks[hi] >= 36 ? hostSdks[hi] * 100000 : 0)
+                        .build();
+                Finding f = new FingerprintCoherenceProbe().run(base().buildValues(bv).build());
+                if (f.status() != Status.PASS || soc == null || soc.length != 3
+                        || soc[0].isEmpty() || soc[1].isEmpty() || soc[2].isEmpty()
+                        || bl.isEmpty() || radio.isEmpty() || !mmsUa.contains(aligned[3].replaceAll("[^A-Za-z0-9._-]+", "-"))) {
+                    allCoherent = false;
+                    badCoherence = r[0] + " (sdk=" + hostSdks[hi] + ") -> " + f.status() + "/" + f.reason();
+                    break;
+                }
             }
+            if (!allCoherent) break;
         }
         check("All curated personas.txt models pass full hardware derivation & FingerprintCoherenceProbe",
                 allCoherent, badCoherence);
+
+        // Verify 2025-2026 new flagship SoC + GPU + CPU derivation consistency
+        String[] s26uSoc = PersonaSynth.socFor("samsung", "SM-S948B", "m3q", "qcom", "canoe");
+        PersonaSynth.VulkanGpu s26uGpu = PersonaSynth.vulkanGpuForModel("samsung", "SM-S948B", s26uSoc[1]);
+        String[] s26Soc = PersonaSynth.socFor("samsung", "SM-S942B", "m1s", "s5e9965", "erd9965");
+        PersonaSynth.VulkanGpu s26Gpu = PersonaSynth.vulkanGpuForModel("samsung", "SM-S942B", s26Soc[1]);
+        String[] p10aSoc = PersonaSynth.socFor("Google", "Pixel 10a", "stallion", "stallion", "stallion");
+        PersonaSynth.VulkanGpu p10aGpu = PersonaSynth.vulkanGpuForModel("google", "Pixel 10a", p10aSoc[1]);
+        String[] p10xlSoc = PersonaSynth.socFor("Google", "Pixel 10 Pro XL", "mustang", "mustang", "mustang");
+        PersonaSynth.VulkanGpu p10xlGpu = PersonaSynth.vulkanGpuForModel("google", "Pixel 10 Pro XL", p10xlSoc[1]);
+        String[] np3Soc = PersonaSynth.socFor("Nothing", "A024", "Metroid", "qcom", "tuna");
+        PersonaSynth.VulkanGpu np3Gpu = PersonaSynth.vulkanGpuForModel("Nothing", "A024", np3Soc[1]);
+        check("2025-2026 flagship SoC/GPU coherence (SM8850/Adreno840, Exynos2600/Xclipse960, TensorG5/PowerVR, Pixel10a/MaliG715, SM8735/Adreno825)",
+                "SM8850".equals(s26uSoc[1]) && s26uGpu != null && "Adreno (TM) 840".equals(s26uGpu.deviceName)
+                        && "Exynos 2600".equals(s26Soc[1]) && s26Gpu != null && "Samsung Xclipse 960".equals(s26Gpu.deviceName)
+                        && "Tensor G4".equals(p10aSoc[1]) && p10aGpu != null && "Mali-G715".equals(p10aGpu.deviceName)
+                        && "Tensor G5".equals(p10xlSoc[1]) && p10xlGpu != null && "PowerVR DXT-48-1536".equals(p10xlGpu.deviceName)
+                        && "SM8735".equals(np3Soc[1]) && np3Gpu != null && "Adreno (TM) 825".equals(np3Gpu.deviceName),
+                "s26u=" + s26uSoc[1] + " p10a=" + p10aSoc[1] + "/" + (p10aGpu == null ? "null" : p10aGpu.deviceName));
 
         check("Domestic OEM pool flags China-market editions while allowing verified global editions",
                 PersonaSynth.isDomesticOemDevice("Xiaomi", "Xiaomi", "MI 6", "Xiaomi/sagit/sagit:15/AP3A")
@@ -3414,6 +3770,20 @@ public final class SelfTest {
                         && !BodyguardPolicy.shouldFailClosedWithoutPersona("")
                         && !BodyguardPolicy.shouldFailClosedWithoutPersona(null)
                         && BodyguardPolicy.MODE_OBSERVE.equals(BodyguardPolicy.parseGuardMode("OBSERVE\n")));
+
+        check("Active-target cross-lock blocks other primary targets while allowing companions",
+                "claude".equals(BodyguardPolicy.parseActiveTarget("  CLAUDE \n"))
+                        && "".equals(BodyguardPolicy.parseActiveTarget("../bad"))
+                        && BodyguardPolicy.isTargetAllowedByActiveLock("", "chatgpt")
+                        && BodyguardPolicy.isTargetAllowedByActiveLock("claude", "claude")
+                        && BodyguardPolicy.isTargetAllowedByActiveLock("claude",
+                                TargetRegistry.primaryOf(TargetRegistry.DUET).id())
+                        && !BodyguardPolicy.isTargetAllowedByActiveLock("claude", "chatgpt")
+                        && !BodyguardPolicy.isTargetAllowedByActiveLock("chatgpt", "claude")
+                        && !BodyguardPolicy.isTargetAllowedByActiveLock("chatgpt",
+                                TargetRegistry.primaryOf(TargetRegistry.DUET).id())
+                        && IpGuardPolicy.isStaleLockResolved("AU", "target:locked-to-claude")
+                        && !IpGuardPolicy.isStaleLockResolved("", "target:locked-to-claude"));
     }
 
     private static void personaEditRulesAndGeoCitiesWork() {
@@ -3903,6 +4273,24 @@ public final class SelfTest {
                                 "com.sohu.inputmethod.sogou/.SogouIME",
                                 AppVisibilityPolicy.MODE_ALLOWLIST, allow, extra, true, "com.anthropic.claude")));
 
+        String tcpIp = "192.0.2.1";
+        String udpIp = "198.51.100.1";
+        check("DNS fallback cannot establish UDP egress, even for a matching IP",
+                NetworkRules.classifyUdp("dns53", "2001:db8::1", "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("dns53", udpIp, "DE", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("dns53", tcpIp, "US", tcpIp, "US") == UdpVerdict.UNKNOWN);
+        check("Missing STUN evidence is neither a leak nor proof of blocking",
+                NetworkRules.classifyUdp("", "timeout", "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("", "err", "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("", udpIp, "DE", tcpIp, "US") == UdpVerdict.UNKNOWN);
+        check("Different STUN IPs need both countries for comparison",
+                NetworkRules.classifyUdp("stun", udpIp, "", tcpIp, "US") == UdpVerdict.UNKNOWN
+                        && NetworkRules.classifyUdp("stun", udpIp, "DE", tcpIp, "") == UdpVerdict.UNKNOWN);
+        check("STUN distinguishes same IP, same country and confirmed country mismatch",
+                NetworkRules.classifyUdp("stun", tcpIp, "", tcpIp, "") == UdpVerdict.SAME_IP
+                        && NetworkRules.classifyUdp("stun", udpIp, "us", tcpIp, "US") == UdpVerdict.SAME_COUNTRY
+                        && NetworkRules.classifyUdp("stun", udpIp, "DE", tcpIp, "US") == UdpVerdict.CROSS_COUNTRY);
+
         check("NetworkRules.uidInRanges parses VPN UidRanges and catches excluded target UID",
                 !NetworkRules.uidInRanges(10229, "[0-10228, 10230-99999]")
                         && NetworkRules.uidInRanges(10228, "[0-10228, 10230-99999]")
@@ -4090,6 +4478,100 @@ public final class SelfTest {
                         && PersonaSalt.applyBuildPin(s25Base,
                                 "samsung/pa3qxxx/pa3q:16/BP3A.250905.010/S938BXXS2ABC1:user/release-keys",
                                 "BP3A.250905.010", "", "") == null);
+        String[] s25Stock = new String[]{
+                "samsung SM-S938B", "samsung", "samsung", "SM-S938B", "pa3q", "pa3qxxx",
+                "qcom", "sun",
+                "samsung/pa3qxxx/pa3q:15/AP3A.240905.015.A2/S938BXXS1AYC2_OXM1AYC2:user/release-keys",
+                "AP3A.240905.015.A2", "S938BXXS1AYC2", "15", "35", "2025-03-01"
+        };
+        String[] s25Pass = PersonaSalt.nativePassthroughDeviceRow(s25Stock);
+        String[] lineageHost = new String[]{
+                "Xiaomi MI 6", "Xiaomi", "Xiaomi", "MI 6", "sagit", "lineage_sagit",
+                "qcom", "msm8998",
+                "Xiaomi/lineage_sagit/sagit:15/BP1A.250505.339/2af8ab4cfd:userdebug/test-keys",
+                "BP1A.250505.339", "2af8ab4cfd", "15", "35", "2025-05-05"
+        };
+        String[] lineagePass = PersonaSalt.nativePassthroughDeviceRow(lineageHost);
+        check("RSI-NATIVE-PASSTHROUGH-BUILD-01: unspoofed host keeps real stock fingerprint/id/incremental/patch and normalizes custom-ROM tags only",
+                s25Pass != null
+                        && s25Stock[8].equals(s25Pass[8])
+                        && "AP3A.240905.015.A2".equals(s25Pass[9])
+                        && "S938BXXS1AYC2".equals(s25Pass[10])
+                        && "2025-03-01".equals(s25Pass[13])
+                        && !s25Pass[8].contains("_DCM")
+                        && lineagePass != null
+                        && "Xiaomi/lineage_sagit/sagit:15/BP1A.250505.339/2af8ab4cfd:user/release-keys".equals(lineagePass[8])
+                        && "BP1A.250505.339".equals(lineagePass[9])
+                        && "2af8ab4cfd".equals(lineagePass[10])
+                        && "2025-05-05".equals(lineagePass[13]));
+
+        java.util.Map<String, String> snapStateIn = new java.util.LinkedHashMap<String, String>();
+        snapStateIn.put("root_aid.0", "60af382d108d70ff");
+        snapStateIn.put("ovr_aid.0", "true");
+        snapStateIn.put("root_space_seed.0", "4749859021053833568");
+        snapStateIn.put("root_seed.0", "-7905623943765088283");
+        snapStateIn.put("root_wifi_salt.0", "-256158295153172519");
+        snapStateIn.put("root_ble_salt.0", "1494024978862802056");
+        snapStateIn.put("root_psalt.0.211724b4b9194ae6", "-1375437698609527264");
+        snapStateIn.put("root_dev.0", "3");
+        snapStateIn.put("ovr_dev.0", "true");
+        snapStateIn.put("root_build_pin.0.abc", "google/komodo/komodo:15/AP3A/123:user/release-keys\u001fAP3A\u001f123\u001f2025-03-01");
+        snapStateIn.put("root_install_ts.0.claude", "1793348742309");
+        snapStateIn.put("space_iso.0", "au");
+        snapStateIn.put("space_zone.0", "Australia/Melbourne");
+        snapStateIn.put("space_locale.0", "en-AU");
+        snapStateIn.put("root_ipv6pfx.0", "2001:8000::/20");
+        snapStateIn.put("root_ipv6mobpfx.0", "2001:8000:1::/48");
+        // Strictly excluded global network & security policy keys MUST NOT enter snapshot output
+        snapStateIn.put("global_ipv6_spoof_enabled", "true");
+        snapStateIn.put("last_reset_egress_ip.claude", "160.187.110.122");
+        snapStateIn.put("root_appvis_strict.0", "true");
+        snapStateIn.put("root_appvis_extra.0", "com.evil.pkg");
+        snapStateIn.put("inject_sig.0", "55d37137");
+        java.util.Map<String, String> snapRegIn = new java.util.LinkedHashMap<String, String>();
+        snapRegIn.put("zone", "Australia/Melbourne");
+        snapRegIn.put("locale", "en-AU");
+        snapRegIn.put("op", "50502");
+        snapRegIn.put("carrier", "Telstra");
+        snapRegIn.put("city", "Melbourne");
+        snapRegIn.put("lat", "-37.8136");
+        snapRegIn.put("lng", "144.9631");
+        String formattedId = com.walter.claudewilson.model.PersonaSnapshotCodec.format(
+                "0", "au", snapStateIn, snapRegIn);
+        // Tamper attempt: inject excluded network/security keys into formatted file
+        String tamperedId = formattedId
+                + "p:global_ipv6_spoof_enabled=false\n"
+                + "p:last_reset_egress_ip.claude=1.2.3.4\n"
+                + "p:root_appvis_strict.0=false\n";
+        com.walter.claudewilson.model.PersonaSnapshotCodec.Parsed parsedId =
+                com.walter.claudewilson.model.PersonaSnapshotCodec.parse(tamperedId);
+        java.util.Map<String, String> restoredId =
+                com.walter.claudewilson.model.PersonaSnapshotCodec.filterForRestore(parsedId, "0");
+        java.util.Map<String, String> remapped10 =
+                com.walter.claudewilson.model.PersonaSnapshotCodec.filterForRestore(parsedId, "10");
+        check("RSI-SNAP-IDENTITY-01: PersonaSnapshotCodec binds salts+region+model+installTs+ipv6Prefix, preserves 0x1f pins, strips global toggle/egress/appVis, and ignores legacy missing files",
+                parsedId.valid
+                        && "au".equals(parsedId.iso)
+                        && "60af382d108d70ff".equals(restoredId.get("root_aid.0"))
+                        && "4749859021053833568".equals(restoredId.get("root_space_seed.0"))
+                        && "-256158295153172519".equals(restoredId.get("root_wifi_salt.0"))
+                        && "1494024978862802056".equals(restoredId.get("root_ble_salt.0"))
+                        && "1793348742309".equals(restoredId.get("root_install_ts.0.claude"))
+                        && "2001:8000::/20".equals(restoredId.get("root_ipv6pfx.0"))
+                        && "2001:8000:1::/48".equals(restoredId.get("root_ipv6mobpfx.0"))
+                        && snapStateIn.get("root_build_pin.0.abc").equals(restoredId.get("root_build_pin.0.abc"))
+                        && "Telstra".equals(parsedId.regionFields.get("carrier"))
+                        && !formattedId.contains("global_ipv6_spoof_enabled")
+                        && !formattedId.contains("last_reset_egress_ip")
+                        && !formattedId.contains("root_appvis_")
+                        && !restoredId.containsKey("global_ipv6_spoof_enabled")
+                        && !restoredId.containsKey("last_reset_egress_ip.claude")
+                        && !restoredId.containsKey("root_appvis_strict.0")
+                        && "60af382d108d70ff".equals(remapped10.get("root_aid.10"))
+                        && "1793348742309".equals(remapped10.get("root_install_ts.10.claude"))
+                        && "2001:8000::/20".equals(remapped10.get("root_ipv6pfx.10"))
+                        && !com.walter.claudewilson.model.PersonaSnapshotCodec.parse("").valid
+                        && !com.walter.claudewilson.model.PersonaSnapshotCodec.parse("CORRUPT").valid);
     }
 
     private static void atomicTextFilePersistsAndReplacesCleanly() {
@@ -4248,11 +4730,13 @@ public final class SelfTest {
         check("StagingDeltaState detects uninstall+reinstall via firstInstallTime change",
                 reinst.reinstalled && reinst.anyChanged && reinst.changedSections.size() == 3);
         String pStat = "/data/data/com.anthropic.claude/databases/com.google.android.datatransport.events|1795745860:65536\n"
-                + "/data/data/com.anthropic.claude/cache/datadog-abc/last_view_event|1795000000:5944\n";
+                + "/data/data/com.anthropic.claude/cache/datadog-abc/last_view_event|1795000000:5944\n"
+                + "/data/data/com.anthropic.aibo/files/datastores/acc_1_org_2_aibo.preferences_pb|1798010280:439\n";
         Map<String, String> parsedPath = StagingDeltaState.parsePathStatManifest(pStat, "claude");
         check("StagingDeltaState maps single-process stat paths to canonical sections",
                 "1795745860:65536".equals(parsedPath.get("transport"))
-                        && "1795000000:5944".equals(parsedPath.get("datadog_view")));
+                        && "1795000000:5944".equals(parsedPath.get("datadog_view"))
+                        && "1798010280:439".equals(parsedPath.get("aibo_prefs")));
 
         // 5. DiagnosticArchiveParser pure-integer UTC & full >4KB Datadog view verification
         check("parseIsoUtcMillis handles leap day and millis padding accurately",
@@ -4409,6 +4893,193 @@ public final class SelfTest {
                                 Collections.singletonList(existingSnap), 26121019L, 10_000L, 15_000L) != null
                         && TargetVersionPolicy.findRecentSnapshot(
                                 Collections.singletonList(existingSnap), 26121019L, 20_000L, 15_000L) == null);
+
+        TargetVersionPolicy.SnapshotMeta labeled = sm1
+                .withLabelAndPinned("Main AU | Pro\nAccount VeryLongSuffix", true)
+                .withCompanionsAndDataBytes("duet", 3_000_000L);
+        TargetVersionPolicy.SnapshotMeta labeledParsed = TargetVersionPolicy.parseMeta(
+                TargetVersionPolicy.formatMeta(labeled));
+        List<TargetVersionPolicy.SnapshotMeta> pinList = new ArrayList<TargetVersionPolicy.SnapshotMeta>();
+        pinList.add(new TargetVersionPolicy.SnapshotMeta("26111319_1", "claude", "com.anthropic.claude", 26111319L, "1.1", 5, 1000L, 100L, true, 10L, "a", "Old Pin", true, "duet"));
+        pinList.add(new TargetVersionPolicy.SnapshotMeta("26120719_2", "claude", "com.anthropic.claude", 26120719L, "1.2", 5, 1000L, 100L, true, 20L, "b", "Pin Two", true, ""));
+        pinList.add(new TargetVersionPolicy.SnapshotMeta("26121019_3", "claude", "com.anthropic.claude", 26121019L, "1.3", 5, 1000L, 100L, true, 30L, "c"));
+        pinList.add(new TargetVersionPolicy.SnapshotMeta("26121819_4", "claude", "com.anthropic.claude", 26121819L, "1.4", 5, 1000L, 100L, true, 40L, "d"));
+        List<TargetVersionPolicy.SnapshotMeta> pinSorted = TargetVersionPolicy.sortSnapshots(pinList);
+        List<TargetVersionPolicy.SnapshotMeta> pinPruned = TargetVersionPolicy.pruneCandidates(pinList, 2, 26121819L);
+        String compBak = TargetVersionPolicy.buildCompanionBackupCommand(
+                "duet", "com.anthropic.aibo", TargetVersionPolicy.snapshotDir("claude", "26121819_4"));
+        String compRest = TargetVersionPolicy.buildCompanionRestoreOrIsolateCommand(
+                "duet", "com.anthropic.aibo", TargetVersionPolicy.snapshotDir("claude", "26121819_4"));
+        check("TargetVersionPolicy round-trips label/pinned/companions, sorts pinned first, never prunes pinned, and builds safe companion co-backup/restore/isolate commands",
+                labeledParsed != null
+                        && labeledParsed.pinned
+                        && "duet".equals(labeledParsed.companions)
+                        && labeledParsed.dataBytes == 3_000_000L
+                        && labeledParsed.label.length() <= 24
+                        && !labeledParsed.label.contains("|")
+                        && !labeledParsed.label.contains("\n")
+                        && pinSorted.get(0).pinned && pinSorted.get(1).pinned
+                        && "26120719_2".equals(pinSorted.get(0).snapshotId)
+                        && "26111319_1".equals(pinSorted.get(1).snapshotId)
+                        && pinPruned.size() == 1
+                        && "26121019_3".equals(pinPruned.get(0).snapshotId)
+                        && compBak.contains("comp_duet_ce.tar.gz")
+                        && compBak.contains("nsenter -t 1 -m -- tar")
+                        && compBak.contains("CW_COMP_SNAP|duet|")
+                        && compRest.contains("comp_duet_ce.tar.gz")
+                        && compRest.contains("chcon -hR \"$CE_CTX\"")
+                        && compRest.contains("pm clear 'com.anthropic.aibo'")
+                        && compRest.contains("CW_COMP_RESTORE|duet|restored")
+                        && compRest.contains("CW_COMP_RESTORE|duet|cleared"));
+
+        long gNow = 1_800_000_000_000L;
+        String graceAu = IpGuardPolicy.formatRestoreGrace("au", gNow + IpGuardPolicy.RESTORE_GRACE_TTL_MS);
+        check("IpGuardPolicy cross-region restore grace defers idle pre-arm locks only while target stopped and enforces fail-closed on launch or expiry",
+                "AU|1800000180000".equals(graceAu)
+                        && IpGuardPolicy.restoreGracePath("claude").endsWith("/claude.restoregrace")
+                        && IpGuardPolicy.isRestoreGraceActive(graceAu, "AU", gNow + 10_000L)
+                        && !IpGuardPolicy.isRestoreGraceActive(graceAu, "JP", gNow + 10_000L)
+                        && !IpGuardPolicy.isRestoreGraceActive(graceAu, "AU", gNow + 200_000L)
+                        && IpGuardPolicy.shouldDeferLockForRestoreGrace(graceAu, "AU", "JP", false, gNow + 10_000L)
+                        && IpGuardPolicy.shouldDeferLockForRestoreGrace(graceAu, "AU", "HK", false, gNow + 10_000L)
+                        && !IpGuardPolicy.shouldDeferLockForRestoreGrace(graceAu, "AU", "JP", true, gNow + 10_000L)
+                        && !IpGuardPolicy.shouldDeferLockForRestoreGrace(graceAu, "AU", "AU", false, gNow + 10_000L)
+                        && !IpGuardPolicy.shouldDeferLockForRestoreGrace(graceAu, "AU", "JP", false, gNow + 200_000L)
+                        && IpGuardPolicy.isRestoreGraceSatisfied(graceAu, "AU", "AU", gNow + 10_000L)
+                        && IpGuardPolicy.isRestoreGraceSatisfied(graceAu, "AU", "JP", gNow + 200_000L)
+                        && !IpGuardPolicy.isRestoreGraceSatisfied(graceAu, "AU", "JP", gNow + 10_000L)
+                        && !IpGuardPolicy.isRestoreGraceSatisfied(graceAu, "JP", "JP", gNow + 2_000L)
+                        && IpGuardPolicy.isRestoreGraceSatisfied(graceAu, "JP", "JP", gNow + 20_000L));
+
+        check("PersonaSnapshotCodec detects sandbox region clues and skips silent legacy backfill on cross-region conflict",
+                "AU".equals(com.walter.claudewilson.model.PersonaSnapshotCodec.detectSandboxRegionIso("{\"country_code_hint\":\"au\"}"))
+                        && "JP".equals(com.walter.claudewilson.model.PersonaSnapshotCodec.detectSandboxRegionIso("<string name=\"storefrontCacheKey\">JPN</string>"))
+                        && "GB".equals(com.walter.claudewilson.model.PersonaSnapshotCodec.detectSandboxRegionIso("locale=en-GB"))
+                        && "".equals(com.walter.claudewilson.model.PersonaSnapshotCodec.detectSandboxRegionIso("locale=en_US"))
+                        && com.walter.claudewilson.model.PersonaSnapshotCodec.shouldBackfillLegacyIdentity("au", "AU")
+                        && com.walter.claudewilson.model.PersonaSnapshotCodec.shouldBackfillLegacyIdentity("au", "")
+                        && !com.walter.claudewilson.model.PersonaSnapshotCodec.shouldBackfillLegacyIdentity("jp", "AU")
+                        && !com.walter.claudewilson.model.PersonaSnapshotCodec.shouldBackfillLegacyIdentity("", "AU"));
+
+        // Cryptographic non-invertible dynamic signal verification (MEMS, Wi-Fi, BLE, GPS)
+        com.walter.claudewilson.model.CryptoSignalNoise cnA =
+                com.walter.claudewilson.model.CryptoSignalNoise.ephemeral();
+        com.walter.claudewilson.model.CryptoSignalNoise cnB =
+                com.walter.claudewilson.model.CryptoSignalNoise.ephemeral();
+        float[] baseAcc = new float[]{0.02f, -0.01f, 9.81f};
+        float[] baseGyr = new float[]{0.001f, -0.002f, 0.001f};
+        float[] baseMag = new float[]{22.0f, -38.0f, 30.0f};
+        float[] accBuf = new float[3];
+        float[] gyrBuf = new float[3];
+        float[] linBuf = new float[3];
+        float[] rotBuf = new float[4];
+        float[] baroBuf = new float[1];
+        float[] proxBuf = new float[1];
+        double sumAz = 0d, sumAz2 = 0d, sumBaro = 0d, sumBaro2 = 0d, sumLin = 0d, sumLin2 = 0d;
+        boolean quatUnitOk = true, boundsOk = true, proxDiscreteOk = true;
+        for (int i = 0; i < 128; i++) {
+            long ts = 1_000_000_000L + i * 20_000_000L;
+            cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_ACCELEROMETER,
+                    baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, ts, accBuf);
+            cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_GYROSCOPE,
+                    baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, ts, gyrBuf);
+            cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_LINEAR_ACCELERATION,
+                    baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, ts, linBuf);
+            cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_ROTATION_VECTOR,
+                    baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, ts, rotBuf);
+            cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_PRESSURE,
+                    baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, ts, baroBuf);
+            cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_PROXIMITY,
+                    baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, ts, proxBuf);
+            sumAz += accBuf[2]; sumAz2 += (double) accBuf[2] * accBuf[2];
+            sumBaro += baroBuf[0]; sumBaro2 += (double) baroBuf[0] * baroBuf[0];
+            sumLin += linBuf[0]; sumLin2 += (double) linBuf[0] * linBuf[0];
+            double qNorm = Math.sqrt(rotBuf[0] * rotBuf[0] + rotBuf[1] * rotBuf[1]
+                    + rotBuf[2] * rotBuf[2] + rotBuf[3] * rotBuf[3]);
+            if (Math.abs(qNorm - 1.0d) > 1e-4d) quatUnitOk = false;
+            if (Math.abs(accBuf[2] - 9.81f) > 0.08f || Math.abs(gyrBuf[0] - 0.001f) > 0.02f
+                    || Math.abs(baroBuf[0] - 1012.5f) > 0.25f) boundsOk = false;
+            if (proxBuf[0] != 5.0f) proxDiscreteOk = false;
+        }
+        double varAz = (sumAz2 / 128d) - Math.pow(sumAz / 128d, 2);
+        double varBaro = (sumBaro2 / 128d) - Math.pow(sumBaro / 128d, 2);
+        double varLin = (sumLin2 / 128d) - Math.pow(sumLin / 128d, 2);
+        // Forward-secrecy ratchet diverges identical keys
+        byte[] testK = com.walter.claudewilson.model.CryptoSignalNoise.deriveKey("test-ratchet", null, 7L);
+        com.walter.claudewilson.model.CryptoSignalNoise r1 =
+                com.walter.claudewilson.model.CryptoSignalNoise.fromKey(testK);
+        com.walter.claudewilson.model.CryptoSignalNoise r2 =
+                com.walter.claudewilson.model.CryptoSignalNoise.fromKey(testK);
+        float samePre1 = r1.nextUniformSigned();
+        float samePre2 = r2.nextUniformSigned();
+        r1.rekey();
+        float divPost1 = r1.nextUniformSigned();
+        float divPost2 = r2.nextUniformSigned();
+        // Wi-Fi band-accurate dynamic speed & RSSI + BLE dynamic RSSI + LocationPlan session unlinkability
+        int rssiMin = 0, rssiMax = -100, bleMin = 0, bleMax = -100;
+        boolean wifiBandsOk = true;
+        for (int i = 0; i < 64; i++) {
+            long en = 5_000_000_000L + i * 3_000_000_000L;
+            int r = cnA.dynamicWifiRssi("AA:BB:CC:DD:EE:FF", -56, en);
+            rssiMin = Math.min(rssiMin, r); rssiMax = Math.max(rssiMax, r);
+            int s2 = cnA.dynamicWifiLinkSpeedMbps("AA:BB:CC:DD:EE:FF", 2437, r, en);
+            int s5 = cnA.dynamicWifiLinkSpeedMbps("AA:BB:CC:DD:EE:FF", 5180, r, en);
+            int s6 = cnA.dynamicWifiLinkSpeedMbps("AA:BB:CC:DD:EE:FF", 5975, r, en);
+            if (s2 < 72 || s2 > 144 || s5 < 433 || s5 > 866 || s6 < 1200 || s6 > 2401) {
+                wifiBandsOk = false;
+            }
+            int br = cnA.dynamicBleRssi("11:22:33:44:55:66", -68, en);
+            bleMin = Math.min(bleMin, br); bleMax = Math.max(bleMax, br);
+        }
+        LocationPlan lp1 = new LocationPlan(-37.8136d, 144.9631d, 99L, false,
+                com.walter.claudewilson.model.CryptoSignalNoise.randomKey32());
+        LocationPlan lp2 = new LocationPlan(-37.8136d, 144.9631d, 99L, false,
+                com.walter.claudewilson.model.CryptoSignalNoise.randomKey32());
+        LocationFix lf1 = lp1.fix(1798000000000L, 42_000_000_000L);
+        LocationFix lf2 = lp2.fix(1798000000000L, 42_000_000_000L);
+        float[] accA = new float[3], accB = new float[3];
+        cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_ACCELEROMETER,
+                baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, 9_000_000_000L, accA);
+        cnB.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_ACCELEROMETER,
+                baseAcc, baseGyr, baseMag, 240f, 1012.5f, 5.0f, 9_000_000_000L, accB);
+        check("CryptoSignalNoise produces non-invertible, forward-secure, non-zero-variance dynamic MEMS/Wi-Fi/BLE/GPS signals unlinkable across sessions",
+                varAz > 1e-6d && varBaro > 1e-6d && varLin > 1e-6d
+                        && quatUnitOk && boundsOk && proxDiscreteOk
+                        && samePre1 == samePre2 && divPost1 != divPost2
+                        && (accA[0] != accB[0] || accA[2] != accB[2])
+                        && wifiBandsOk
+                        && rssiMax > rssiMin && rssiMin >= -92 && rssiMax <= -28
+                        && bleMax > bleMin && bleMin >= -98 && bleMax <= -35
+                        && (lf1.latitude != lf2.latitude || lf1.longitude != lf2.longitude)
+                        && lf1.satellites >= 8 && lf1.satellites <= 24);
+
+        float[] nanAcc = new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        float[] nanOut = new float[3];
+        float[] nanScalar = new float[1];
+        cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_ACCELEROMETER,
+                nanAcc, nanAcc, nanAcc, Float.NaN, Float.NaN, Float.NaN, -5L, nanOut);
+        cnA.synthesizeSensorValues(com.walter.claudewilson.model.CryptoSignalNoise.TYPE_PRESSURE,
+                nanAcc, nanAcc, nanAcc, Float.NaN, Float.NaN, Float.NaN, -5L, nanScalar);
+        check("CryptoSignalNoise sanitizes non-finite sensor baselines and negative timestamps",
+                Float.isFinite(nanOut[0]) && Float.isFinite(nanOut[1]) && Float.isFinite(nanOut[2])
+                        && Math.abs(nanOut[2] - 9.81f) < 0.2f
+                        && Float.isFinite(nanScalar[0]) && nanScalar[0] > 900f && nanScalar[0] < 1100f);
+
+        long bootMs = 1_800_000_000_000L;
+        String prevBootHb = (bootMs - 30_000L) + "|1|2|tun0";
+        String jitterBootHb = (bootMs - 2_000L) + "|1|2|tun0";
+        String curBootHb = (bootMs + 10_000L) + "|1|2|tun0";
+        check("IpGuardPolicy distinguishes pre-reboot guard.hb from Doze sleep and blocks at 0ms post-reboot",
+                IpGuardPolicy.isHeartbeatFromPreviousBoot(prevBootHb, bootMs)
+                        && !IpGuardPolicy.isHeartbeatFromPreviousBoot(jitterBootHb, bootMs)
+                        && !IpGuardPolicy.isHeartbeatFromPreviousBoot(curBootHb, bootMs)
+                        && !IpGuardPolicy.isHeartbeatFromPreviousBoot("", bootMs)
+                        && IpGuardPolicy.resolveGuardStaleAction(true, bootMs + 100L, bootMs + 100L,
+                                IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS, true) == IpGuardPolicy.STALE_ACTION_KILL
+                        && IpGuardPolicy.resolveGuardStaleAction(true, bootMs + 100L, bootMs + 100L,
+                                IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS, false) == IpGuardPolicy.STALE_ACTION_IGNORE
+                        && IpGuardPolicy.resolveGuardStaleAction(true, bootMs + 100L, bootMs + 15_000L,
+                                IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS, false) == IpGuardPolicy.STALE_ACTION_OBSERVE);
     }
 
     private static void claude26121119DefensesWork() {
@@ -4640,6 +5311,1189 @@ public final class SelfTest {
                         && !IpGuardPolicy.isStaleLockResolved("", "config:missing")
                         && IpGuardPolicy.isStaleLockResolved("AU", "egress:JP->AU")
                         && !IpGuardPolicy.isStaleLockResolved("JP", "egress:JP->AU"));
+
+        // v1.0.32 anti-fraud & T1 native/TEE Level 2 self-tests
+        check("RootArtifactPolicy detects ping TTL probes and strips custom/root kernel suffixes",
+                RootArtifactPolicy.isPingProbeCommand(new String[]{"ping", "-n", "-c1", "-W1", "-t1", "api.claude.ai"})
+                        && RootArtifactPolicy.isPingProbeCommand("ping6 -c 1 1.1.1.1")
+                        && !RootArtifactPolicy.isPingProbeCommand(new String[]{"getprop", "ro.build.model"})
+                        && RootArtifactPolicy.isServiceListCommand(new String[]{"service", "list"})
+                        && RootArtifactPolicy.isServiceListCommand("/system/bin/service list")
+                        && !RootArtifactPolicy.isServiceListCommand(new String[]{"service", "call", "activity"})
+                        && RootArtifactPolicy.isDexOptCompileCommand(new String[]{"/system/bin/cmd", "package", "compile", "-m", "verify", "com.anthropic.claude"})
+                        && RootArtifactPolicy.isHostnameCommand("hostname")
+                        && "6.6.30-android15-8".equals(RootArtifactPolicy.sanitizeKernelRelease("6.6.30-android15-8-ksu-g1234567"))
+                        && "5.15.148-android13-8".equals(RootArtifactPolicy.sanitizeKernelRelease("5.15.148-android13-8-lineage"))
+                        && "6.6.30-android15-8".equals(RootArtifactPolicy.sanitizeKernelRelease("6.6.30-android15-8")));
+
+        PersonaSynth.VulkanGpu vkS25 = PersonaSynth.vulkanGpuForModel("samsung", "SM-S938B", "SM8750");
+        PersonaSynth.VulkanGpu vkPx9 = PersonaSynth.vulkanGpuForModel("google", "Pixel 9 Pro", "Tensor G4");
+        PersonaSynth.VulkanGpu vkMtk = PersonaSynth.vulkanGpuForModel("xiaomi", "2407FPN8EG", "MT6989");
+        check("PersonaSynth.vulkanGpuForModel maps Snapdragon/Tensor/MediaTek to coherent Vulkan GPU tuples",
+                vkS25 != null && vkS25.vendorId == 0x5143 && "Adreno (TM) 830".equals(vkS25.deviceName)
+                        && vkPx9 != null && vkPx9.vendorId == 0x13B5 && "Mali-G715".equals(vkPx9.deviceName)
+                        && vkMtk != null && vkMtk.vendorId == 0x13B5 && vkMtk.deviceName.contains("Immortalis"));
+
+        // TEE Level 2 five-field mismatch detection in ClaudeChecklist
+        AttestationFacts attMismatch = new AttestationFacts(
+                true, true, "TEE", 0, true, true, 150000, 202512L,
+                "704,705,706,710,717", "brand=Xiaomi model=23127PN0CC device=houji", "abcd", "");
+        Snapshot snapAtt = base().platform(new PlatformFacts(
+                true, attMismatch, true, 0, true, true, true,
+                Text.of("41.2.29"), Text.of("24.1.5"), false)).build();
+        Map<String, String> ksRiskData = new LinkedHashMap<String, String>();
+        ksRiskData.put("keystore_module", "module=none keybox=absent claude=missing gms=missing spoof_vars=absent rkp=none");
+        ksRiskData.put("payload_device_spoofed", "true");
+        ksRiskData.put("payload_device_model", "Pixel 9 Pro");
+        CheckItem ksRisk = null;
+        for (CheckItem ci : ClaudeChecklist.build(
+                ksRiskData, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) {
+                ksRisk = ci;
+                break;
+            }
+        }
+        Map<String, String> ksReadyData = new LinkedHashMap<String, String>(ksRiskData);
+        ksReadyData.put("keystore_module", "module=TEESimulator keybox=present claude=gen gms=gen spoof_vars=present rkp=rkp_mfr_auto");
+        CheckItem ksReady = null;
+        for (CheckItem ci : ClaudeChecklist.build(
+                ksReadyData, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) {
+                ksReady = ci;
+                break;
+            }
+        }
+        check("ClaudeChecklist flags TEE Level 2 five-field model mismatch when TrickyStore is absent and clears when synced",
+                ksRisk != null && ksRisk.value().contains("[tier2-mismatch-risk]")
+                        && "sync1_tier2_mismatch_risk".equals(ksRisk.note())
+                        && ksReady != null && !ksReady.value().contains("[tier2-mismatch-risk]"));
+
+        byte[] greaseQuic = new byte[1200];
+        greaseQuic[0] = (byte) 0xC0;
+        greaseQuic[1] = 0x1A;
+        greaseQuic[2] = 0x2A;
+        greaseQuic[3] = 0x3A;
+        greaseQuic[4] = 0x4A;
+        greaseQuic[5] = 0x08;
+        byte[] realQuic = new byte[1200];
+        realQuic[0] = (byte) 0xC0;
+        realQuic[4] = 0x01; // RFC 9000 QUIC v1
+        byte[] shortDns = new byte[64];
+        shortDns[0] = (byte) 0xC0;
+        shortDns[1] = 0x1A;
+        shortDns[2] = 0x2A;
+        shortDns[3] = 0x3A;
+        shortDns[4] = 0x4A;
+        check("BodyguardPolicy.isGreaseQuicUdpProbe blocks 1200B GREASE QUIC probe while sparing RFC9000 QUIC v1 and short UDP",
+                BodyguardPolicy.isGreaseQuicUdpProbe(greaseQuic, 0, greaseQuic.length)
+                        && !BodyguardPolicy.isGreaseQuicUdpProbe(realQuic, 0, realQuic.length)
+                        && !BodyguardPolicy.isGreaseQuicUdpProbe(shortDns, 0, shortDns.length)
+                        && !BodyguardPolicy.isGreaseQuicUdpProbe(null, 0, 1200));
+
+        PersonaSynth.SensorHardwareProfile shS25 = PersonaSynth.sensorProfileForModel("samsung", "SM-S938B", "SM8750");
+        PersonaSynth.SensorHardwareProfile shPx9 = PersonaSynth.sensorProfileForModel("google", "Pixel 9 Pro", "Tensor G4");
+        int[] cpuS25 = PersonaSynth.cpuMaxFreqsKhzForModel("samsung", "SM-S938B", "SM8750");
+        int[] cpuPx9 = PersonaSynth.cpuMaxFreqsKhzForModel("google", "Pixel 9 Pro", "Tensor G4");
+        check("v1.0.32 T1 cross-SoC sensor/CPU freq tuples and case-511 loopback port scan shield",
+                shS25 != null && "QTI".equals(shS25.vendor) && shS25.accelName.contains("LSM6DSV")
+                        && shPx9 != null && "Google".equals(shPx9.vendor) && shPx9.accelName.contains("BMI323")
+                        && cpuS25 != null && cpuS25.length == 8 && cpuS25[7] == 4320000
+                        && cpuPx9 != null && cpuPx9.length == 8 && cpuPx9[7] == 3100000
+                        && BodyguardPolicy.isLoopbackHost("127.0.0.1")
+                        && BodyguardPolicy.isLoopbackHost("::1")
+                        && !BodyguardPolicy.isLoopbackHost("192.168.1.2")
+                        && BodyguardPolicy.isSensitiveLoopbackProbePort(7897)
+                        && BodyguardPolicy.isSensitiveLoopbackProbePort(27042)
+                        && BodyguardPolicy.isSensitiveLoopbackProbePort(8022)
+                        && !BodyguardPolicy.isSensitiveLoopbackProbePort(443));
+
+        // Simulate expired keybox -> AOSP software keybox -> expiring -> renewed valid keybox
+        String expiredPem = "-----BEGIN CERTIFICATE-----\n"
+                + "MIIBnTCCAUOgAwIBAgIIXRP1fz4g5P4wCgYIKoZIzj0EAwIwQzELMAkGA1UEBhMC\n"
+                + "VVMxETAPBgNVBAoTCE9FTSBUZXN0MSEwHwYDVQQDExhIYXJkd2FyZSBBdHRlc3Rh\n"
+                + "dGlvbiBLZXkwHhcNMjQwMTAxMTAzNDIzWhcNMjQxMjMxMTAzNDIzWjBDMQswCQYD\n"
+                + "VQQGEwJVUzERMA8GA1UEChMIT0VNIFRlc3QxITAfBgNVBAMTGEhhcmR3YXJlIEF0\n"
+                + "dGVzdGF0aW9uIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABB69Tbp63ytd\n"
+                + "heHVxm1Cnk5APeG2dHtVp1TSab2mpcFe5Cp2X0j7fxNg1eKNtbpQ57TEcfGDT00x\n"
+                + "FBqZarnia6OjITAfMB0GA1UdDgQWBBS7jo47N2xdQUnUKYadeSkQzcgzeTAKBggq\n"
+                + "hkjOPQQDAgNIADBFAiBJNw4JGFaAq4XY02lBO/1WO1XyQS/v5GvxFwAOaWZvoQIh\n"
+                + "AMcAa1V5NvxKW69ru+ah4cCltZRDGXInQ55nPRdLISe6\n"
+                + "-----END CERTIFICATE-----\n";
+        String validPem = "-----BEGIN CERTIFICATE-----\n"
+                + "MIIBnDCCAUOgAwIBAgIIdB01rhw6NMAwCgYIKoZIzj0EAwIwQzELMAkGA1UEBhMC\n"
+                + "VVMxETAPBgNVBAoTCE9FTSBUZXN0MSEwHwYDVQQDExhIYXJkd2FyZSBBdHRlc3Rh\n"
+                + "dGlvbiBLZXkwHhcNMjYwMTAxMTAzNDI0WhcNMzAxMjMxMTAzNDI0WjBDMQswCQYD\n"
+                + "VQQGEwJVUzERMA8GA1UEChMIT0VNIFRlc3QxITAfBgNVBAMTGEhhcmR3YXJlIEF0\n"
+                + "dGVzdGF0aW9uIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABL9VW9ArEN/L\n"
+                + "Gw72pH5gxVqOZE12Rd9w40sE+3HTgwXSYhJPGZft5iucGCHePmupyv4c74hfSaI8\n"
+                + "hfKcxCdzU5KjITAfMB0GA1UdDgQWBBSHcuqWRRNhJURpmPP6jRgoZ9rnsDAKBggq\n"
+                + "hkjOPQQDAgNHADBEAiAIrEmXsNf0ljqpDY79VPVb1dTco4IacR6GQtq8x6EbSAIg\n"
+                + "YTGSV+XuYXGyR/OJsMc7bOvPTqu7S9A5jnyWeok20Bw=\n"
+                + "-----END CERTIFICATE-----\n";
+        String aospSwPem = "-----BEGIN CERTIFICATE-----\n"
+                + "MIIBvTCCAWOgAwIBAgIIIv/j8gF3Q30wCgYIKoZIzj0EAwIwUzELMAkGA1UEBhMC\n"
+                + "VVMxDzANBgNVBAoTBkdvb2dsZTEzMDEGA1UEAxMqQW5kcm9pZCBLZXlzdG9yZSBT\n"
+                + "b2Z0d2FyZSBBdHRlc3RhdGlvbiBSb290MB4XDTI2MDEwMTEwMzQyNVoXDTMwMTIz\n"
+                + "MTEwMzQyNVowUzELMAkGA1UEBhMCVVMxDzANBgNVBAoTBkdvb2dsZTEzMDEGA1UE\n"
+                + "AxMqQW5kcm9pZCBLZXlzdG9yZSBTb2Z0d2FyZSBBdHRlc3RhdGlvbiBSb290MFkw\n"
+                + "EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEu1v2L50MeNCpUloSz850qzntRt+pDZMh\n"
+                + "Z3LQ1m7lymQAyy8lqrMEvNROGMqqHSNUIfV6fEHpSh6SpGBEdRN2zqMhMB8wHQYD\n"
+                + "VR0OBBYEFF0yypVxbeVfh1ALHnVEnJ3tOFyVMAoGCCqGSM49BAMCA0gAMEUCIQD9\n"
+                + "Xirwc8NZwl0UCszcceNJr3oimHFACJLF5jaK4u7NRQIgVmfHGy6sETQ3TZ/PzAaN\n"
+                + "C847JLxGG4TPOfjiqyv564A=\n"
+                + "-----END CERTIFICATE-----\n";
+        long now2026 = 1797936000000L; // 2026-12-22 UTC
+        long near2030 = 1924732800000L; // 2030-12-29 UTC (2 days before 2030-12-31)
+        String stExpired = ClaudeChecklist.inspectKeyboxCerts(expiredPem, now2026);
+        String stValid = ClaudeChecklist.inspectKeyboxCerts(validPem, now2026);
+        String stExpiring = ClaudeChecklist.inspectKeyboxCerts(validPem, near2030);
+        String stAospSw = ClaudeChecklist.inspectKeyboxCerts(aospSwPem, now2026);
+        java.util.Map<String, String> kbExpMap = new java.util.LinkedHashMap<String, String>(ksReadyData);
+        kbExpMap.put("keystore_module", "module=teesim keybox=present claude=gen gms=gen teesim_cfg=present kb_state=" + stExpired);
+        java.util.Map<String, String> kbSwMap = new java.util.LinkedHashMap<String, String>(ksReadyData);
+        kbSwMap.put("keystore_module", "module=teesim keybox=present claude=gen gms=gen teesim_cfg=present kb_state=" + stAospSw);
+        java.util.Map<String, String> kbOkMap = new java.util.LinkedHashMap<String, String>(ksReadyData);
+        kbOkMap.put("keystore_module", "module=teesim keybox=present claude=gen gms=gen teesim_cfg=present kb_state=" + stValid);
+        CheckItem ciExp = null, ciSw = null, ciOk = null;
+        for (CheckItem ci : ClaudeChecklist.build(kbExpMap, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) ciExp = ci;
+        }
+        for (CheckItem ci : ClaudeChecklist.build(kbSwMap, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) ciSw = ci;
+        }
+        for (CheckItem ci : ClaudeChecklist.build(kbOkMap, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) ciOk = ci;
+        }
+        check("ClaudeChecklist offline keybox.xml X.509 expiry/AOSP-root audit catches expired/AOSP certs and clears on valid renewal",
+                "expired(2024-12-31)".equals(stExpired)
+                        && "valid(2030-12-31)".equals(stValid)
+                        && "expiring(2030-12-31)".equals(stExpiring)
+                        && "aosp-sw".equals(stAospSw)
+                        && ciExp != null && ciExp.value().contains("[keybox-expired]") && "keybox_cert_expired".equals(ciExp.note())
+                        && ciSw != null && ciSw.value().contains("[keybox-aosp-sw]") && "keybox_aosp_software_root".equals(ciSw.note())
+                        && ciOk != null && !ciOk.value().contains("[keybox-") && !ciOk.value().contains("[tier2-mismatch-risk]"));
+
+        // KeyboxValidator offline import pre-flight + DiagnosticClassifier severity checks
+        String xmlWrapHead = "<?xml version=\"1.0\"?>\n<AndroidAttestation><NumberOfKeyboxes>1</NumberOfKeyboxes>"
+                + "<Keybox DeviceID=\"mock\"><Key algorithm=\"ecdsa\"><PrivateKey format=\"pem\">MOCK_PRIV</PrivateKey>"
+                + "<CertificateChain><NumberOfCertificates>1</NumberOfCertificates><Certificate format=\"pem\">\n";
+        String xmlWrapTail = "</Certificate></CertificateChain></Key></Keybox></AndroidAttestation>\n";
+        KeyboxValidator.Result vrOk = KeyboxValidator.validate(xmlWrapHead + validPem + xmlWrapTail, now2026);
+        KeyboxValidator.Result vrExpiring = KeyboxValidator.validate(xmlWrapHead + validPem + xmlWrapTail, near2030);
+        KeyboxValidator.Result vrExpired = KeyboxValidator.validate(xmlWrapHead + expiredPem + xmlWrapTail, now2026);
+        KeyboxValidator.Result vrAosp = KeyboxValidator.validate(xmlWrapHead + aospSwPem + xmlWrapTail, now2026);
+        KeyboxValidator.Result vrBadXml = KeyboxValidator.validate("<foo>not a keybox</foo>", now2026);
+        KeyboxValidator.Result vrEmpty = KeyboxValidator.validate("   ", now2026);
+        String indentedValidPem = "                    "
+                + validPem.replace("\n", "\n                    ");
+        KeyboxValidator.Result vrIndented = KeyboxValidator.validate(
+                xmlWrapHead + indentedValidPem + xmlWrapTail, now2026);
+        check("KeyboxValidator offline import accepts valid/expiring/indented hardware keybox and blocks expired/AOSP/malformed files",
+                KeyboxValidator.CODE_OK.equals(vrOk.code()) && vrOk.importAllowed()
+                        && KeyboxValidator.CODE_OK.equals(vrIndented.code()) && vrIndented.importAllowed()
+                        && "2030-12-31".equals(vrIndented.expiryDate())
+                        && "2030-12-31".equals(vrOk.expiryDate()) && vrOk.certCount() == 1
+                        && KeyboxValidator.CODE_EXPIRING_SOON.equals(vrExpiring.code()) && vrExpiring.importAllowed()
+                        && KeyboxValidator.CODE_EXPIRED.equals(vrExpired.code()) && !vrExpired.importAllowed()
+                        && "2024-12-31".equals(vrExpired.expiryDate())
+                        && KeyboxValidator.CODE_AOSP_SW.equals(vrAosp.code()) && !vrAosp.importAllowed()
+                        && KeyboxValidator.CODE_INVALID_XML.equals(vrBadXml.code()) && !vrBadXml.importAllowed()
+                        && KeyboxValidator.CODE_EMPTY_OR_TOO_LARGE.equals(vrEmpty.code()) && !vrEmpty.importAllowed());
+
+        check("KeyboxValidator diagnoses all 8 module states accurately",
+                KeyboxValidator.DIAG_KEYBOX_EXPIRED.equals(KeyboxValidator.diagnoseModuleStatus(ciExp.value()))
+                        && KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(KeyboxValidator.diagnoseModuleStatus(ciSw.value()))
+                        && KeyboxValidator.DIAG_READY.equals(KeyboxValidator.diagnoseModuleStatus(ciOk.value()))
+                        && KeyboxValidator.DIAG_MODULE_MISSING.equals(KeyboxValidator.diagnoseModuleStatus("module=none keybox=missing"))
+                        && KeyboxValidator.DIAG_KEYBOX_MISSING.equals(KeyboxValidator.diagnoseModuleStatus("module=teesim keybox=absent"))
+                        && KeyboxValidator.DIAG_READY.equals(KeyboxValidator.diagnoseModuleStatus("module=tricky_store keybox=present claude=listed gms=listed kb_state=valid(2030-12-31)"))
+                        && KeyboxValidator.DIAG_KEYBOX_EXPIRING.equals(KeyboxValidator.diagnoseModuleStatus("module=teesim keybox=present kb_state=expiring(2030-12-31) [keybox-expiring-soon]"))
+                        && KeyboxValidator.DIAG_TIER2_MISMATCH.equals(KeyboxValidator.diagnoseModuleStatus("module=tricky_store keybox=present claude=none [tier2-mismatch-risk]"))
+                        && "2030-12-31".equals(KeyboxValidator.extractExpiryDate(ciOk.value()))
+                        && "teesim".equals(KeyboxValidator.extractField(ciOk.value(), "module")));
+
+        java.util.Map<String, DiagnosticClassifier.DimensionGroup> diagExp = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(kbExpMap, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false));
+        java.util.Map<String, DiagnosticClassifier.DimensionGroup> diagSw = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(kbSwMap, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false));
+        java.util.Map<String, DiagnosticClassifier.DimensionGroup> diagOk = DiagnosticClassifier.classify(
+                ClaudeChecklist.build(kbOkMap, Collections.<String, String>emptyMap(), snapAtt, "Asia/Tokyo", "", false));
+        String stDiagExp = "", stDiagSw = "", stDiagOk = "";
+        for (DiagnosticClassifier.Entry e : diagExp.get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id())) stDiagExp = e.status;
+        }
+        for (DiagnosticClassifier.Entry e : diagSw.get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id())) stDiagSw = e.status;
+        }
+        for (DiagnosticClassifier.Entry e : diagOk.get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id())) stDiagOk = e.status;
+        }
+        check("DiagnosticClassifier escalates expired/AOSP keybox to ST_RISK and clears healthy keybox to ST_OK",
+                DiagnosticClassifier.ST_RISK.equals(stDiagExp)
+                        && DiagnosticClassifier.ST_RISK.equals(stDiagSw)
+                        && DiagnosticClassifier.ST_OK.equals(stDiagOk));
+
+        // Real hardware issuer_cap + native TEE passthrough (e.g. Samsung locked BL temp-root)
+        String samNativeRaw = "module=tricky_store keybox=present claude=missing gms=listed "
+                + "spoof_vars=absent teesim_cfg=absent rkp=none issuer_cap=samsung_knox "
+                + "tee_broken=false vboot=green kb_state=aosp-sw";
+        java.util.Map<String, String> samNativeData = new java.util.LinkedHashMap<String, String>(ksReadyData);
+        samNativeData.put("payload_device_spoofed", "false");
+        samNativeData.put("keystore_module", samNativeRaw);
+        CheckItem ciSamNative = null;
+        for (CheckItem ci : ClaudeChecklist.build(samNativeData, Collections.<String, String>emptyMap(),
+                snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) ciSamNative = ci;
+        }
+        String stSamNative = "";
+        for (DiagnosticClassifier.Entry e : DiagnosticClassifier.classify(
+                ClaudeChecklist.build(samNativeData, Collections.<String, String>emptyMap(),
+                        snapAtt, "Asia/Tokyo", "", false)).get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id())) stSamNative = e.status;
+        }
+        String mi6Raw = "module=tricky_store keybox=present claude=listed gms=listed "
+                + "issuer_cap=no_rkp_hal tee_broken=unknown vboot=orange kb_state=aosp-sw";
+        String qcomRaw = "module=teesim keybox=absent claude=gen issuer_cap=qcom_rkp_candidate tee_broken=true vboot=orange";
+        String mtkRaw = "module=teesim keybox=absent claude=gen issuer_cap=mtk_rkp_candidate tee_broken=false vboot=orange";
+        String otherRaw = "module=teesim keybox=absent claude=gen issuer_cap=other_rkp_hal tee_broken=false vboot=orange";
+        check("KeyboxValidator & ClaudeChecklist separate native intact TEE passthrough from active keybox and probe issuer_cap",
+                ciSamNative != null && ciSamNative.value().contains("[native-tee-direct]")
+                        && DiagnosticClassifier.ST_OK.equals(stSamNative)
+                        && KeyboxValidator.DIAG_NATIVE_TEE_DIRECT.equals(KeyboxValidator.diagnoseModuleStatus(samNativeRaw, false))
+                        && KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(KeyboxValidator.diagnoseModuleStatus(samNativeRaw, true))
+                        && KeyboxValidator.ISSUER_SAMSUNG_KNOX.equals(KeyboxValidator.issuerCapability(samNativeRaw))
+                        && KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(KeyboxValidator.diagnoseModuleStatus(mi6Raw, false))
+                        && KeyboxValidator.ISSUER_NO_RKP_HAL.equals(KeyboxValidator.issuerCapability(mi6Raw))
+                        && KeyboxValidator.ISSUER_QCOM_CANDIDATE.equals(KeyboxValidator.issuerCapability(qcomRaw))
+                        && KeyboxValidator.ISSUER_MTK_CANDIDATE.equals(KeyboxValidator.issuerCapability(mtkRaw))
+                        && KeyboxValidator.ISSUER_OTHER_RKP.equals(KeyboxValidator.issuerCapability(otherRaw)));
+
+        // Live daemon liveness check: dead daemon with stale module dir must report DAEMON_STOPPED when spoofing/targeting
+        String deadDaemonRaw = "module=tricky_store_dir daemon=dead keybox=present claude=missing gms=listed "
+                + "issuer_cap=samsung_knox tee_broken=false vboot=green kb_state=aosp-sw";
+        java.util.Map<String, String> deadSpoofData = new java.util.LinkedHashMap<String, String>(ksReadyData);
+        deadSpoofData.put("payload_device_spoofed", "true");
+        deadSpoofData.put("keystore_module", deadDaemonRaw);
+        CheckItem ciDeadSpoof = null;
+        for (CheckItem ci : ClaudeChecklist.build(deadSpoofData, Collections.<String, String>emptyMap(),
+                snapAtt, "Asia/Tokyo", "", false).items()) {
+            if ("integrity.keystore_module".equals(ci.id())) ciDeadSpoof = ci;
+        }
+        String stDeadSpoof = "";
+        for (DiagnosticClassifier.Entry e : DiagnosticClassifier.classify(
+                ClaudeChecklist.build(deadSpoofData, Collections.<String, String>emptyMap(),
+                        snapAtt, "Asia/Tokyo", "", false)).get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id())) stDeadSpoof = e.status;
+        }
+        PersonaSynth.ModelSpoofCoherence cohDead = PersonaSynth.evaluateModelSpoofCoherence(
+                "samsung", "SM-S938B", "SM8750", 35, "samsung", "SM-S928U", "SM8650", "15",
+                KeyboxValidator.DIAG_DAEMON_STOPPED);
+        check("Attestation daemon liveness detects DAEMON_STOPPED on spoofed/targeted dead daemon while preserving native-tee-direct",
+                KeyboxValidator.DIAG_NATIVE_TEE_DIRECT.equals(KeyboxValidator.diagnoseModuleStatus(deadDaemonRaw, false))
+                        && KeyboxValidator.DIAG_DAEMON_STOPPED.equals(KeyboxValidator.diagnoseModuleStatus(deadDaemonRaw, true))
+                        && ciDeadSpoof != null && ciDeadSpoof.value().contains("[daemon-stopped]")
+                        && DiagnosticClassifier.ST_WARN.equals(stDeadSpoof)
+                        && cohDead.keyboxDowngrade);
+
+        // Companion visibility exemption (ALLOWLIST must keep Claude <-> Duet visible, hide ChatGPT)
+        check("AppVisibilityPolicy keeps companion Claude <-> Duet mutually visible in ALLOWLIST mode",
+                AppVisibilityPolicy.isEssentialPackage("com.anthropic.claude", "com.anthropic.aibo")
+                        && AppVisibilityPolicy.isEssentialPackage("com.anthropic.aibo", "com.anthropic.claude")
+                        && !AppVisibilityPolicy.isEssentialPackage("com.openai.chatgpt", "com.anthropic.aibo")
+                        && !AppVisibilityPolicy.isHidden(
+                                AppVisibilityPolicy.MODE_ALLOWLIST,
+                                Collections.<String>emptySet(), Collections.<String>emptySet(),
+                                false, "com.anthropic.claude", false, "com.anthropic.aibo")
+                        && !AppVisibilityPolicy.isHidden(
+                                AppVisibilityPolicy.MODE_ALLOWLIST,
+                                Collections.<String>emptySet(), Collections.<String>emptySet(),
+                                false, "com.anthropic.aibo", false, "com.anthropic.claude")
+                        && AppVisibilityPolicy.isHidden(
+                                AppVisibilityPolicy.MODE_ALLOWLIST,
+                                Collections.<String>emptySet(), Collections.<String>emptySet(),
+                                false, "com.openai.chatgpt", false, "com.anthropic.aibo"));
+
+        // v1.0.32 Diagnostic parity: Claude trusted_cookie/active_shields/companion_duet + ChatGPT 5 items
+        java.util.Map<String, String> v32DiagData = new java.util.LinkedHashMap<String, String>();
+        v32DiagData.put("trusted_cookie", "4");
+        v32DiagData.put("target_active_shields", "udp-grease=shield loopback=shield tcp-rtt=aligned cmd=neutralized browser=chrome");
+        v32DiagData.put("companion_duet", "v=1.261218.17 cfg=synced pb=0 proc=stopped");
+        v32DiagData.put("target_widevine", "synth:L1/HDCP6 (12345678)");
+        v32DiagData.put("target_wifi_caps", "wapi=off caps=aligned(14)");
+        v32DiagData.put("target_ime_usb", "ime=overseas-allowlist usb=hidden");
+        v32DiagData.put("target_hw_ext", "model=Pixel 9 Pro bl/sku/radio/vk/cpu/soc/uname=aligned sim=synthetic");
+        RiskModel claudeV32Model = ClaudeChecklist.build(v32DiagData, Collections.<String, String>emptyMap(),
+                snapAtt, "Asia/Tokyo", "", false);
+        java.util.Map<String, DiagnosticClassifier.DimensionGroup> claudeDims =
+                DiagnosticClassifier.classify(claudeV32Model);
+        boolean hasTrustedCookieDim = false;
+        for (DiagnosticClassifier.Entry e : claudeDims.get(DiagnosticClassifier.DIM_ACCOUNT).entries) {
+            if ("transport.trusted_cookie".equals(e.item.id()) && "present".equals(e.item.value())) {
+                hasTrustedCookieDim = true;
+            }
+        }
+        boolean hasActiveShieldsDim = false;
+        for (DiagnosticClassifier.Entry e : claudeDims.get(DiagnosticClassifier.DIM_STEALTH).entries) {
+            if ("target.active_shields".equals(e.item.id()) && e.item.value().contains("udp-grease=shield")) {
+                hasActiveShieldsDim = true;
+            }
+        }
+        boolean hasCompDuetDim = false;
+        for (DiagnosticClassifier.Entry e : claudeDims.get(DiagnosticClassifier.DIM_PERMS).entries) {
+            if ("target.companion_duet".equals(e.item.id()) && e.item.value().contains("cfg=synced")) {
+                hasCompDuetDim = true;
+            }
+        }
+        RiskModel chatgptV32Model = ChatGptChecklist.build(v32DiagData, Collections.<String, String>emptyMap(),
+                snapAtt, "Asia/Tokyo", "", 1798010000L, false);
+        check("ClaudeChecklist & ChatGptChecklist surface v1.0.32 trusted_cookie, active_shields, companion_duet, and hw parity",
+                hasTrustedCookieDim && hasActiveShieldsDim && hasCompDuetDim
+                        && chatgptV32Model.item("target.widevine") != null
+                        && chatgptV32Model.item("target.wifi_caps") != null
+                        && chatgptV32Model.item("target.ime_usb") != null
+                        && chatgptV32Model.item("target.hw_ext") != null
+                        && chatgptV32Model.item("target.active_shields") != null);
+
+        // B1-B4 Backup & Restore White-Box + Black-Box (EP/BVA/DT/NEG/OA)
+        String duetBkCmd = TargetVersionPolicy.buildFullBackupCommand(
+                "com.anthropic.aibo", "/data/local/tmp/claudewilson/apks/duet/26121817_1");
+        String duetResFull = TargetVersionPolicy.buildFullRestoreCommand(
+                "com.anthropic.aibo", "/data/local/tmp/claudewilson/apks/duet/26121817_1", 26121817L, true);
+        String duetResClean = TargetVersionPolicy.buildFullRestoreCommand(
+                "com.anthropic.aibo", "/data/local/tmp/claudewilson/apks/duet/26121817_1", 26121817L, false);
+        int preCheckPos = duetResFull.indexOf("CW_ERR|corrupt_data_ce");
+        int wipePos = duetResFull.indexOf("find \"$CE\" -mindepth 1");
+        check("BK-EP-01 & BK-NEG-01: backup skips empty CE tar and verifies tar -tzf; restore pre-validates archive before wiping CE",
+                duetBkCmd.contains("CE_FILES=$(")
+                        && duetBkCmd.contains("CW_ERR|corrupt_backup_ce")
+                        && duetBkCmd.contains("tar -tzf")
+                        && preCheckPos > 0 && wipePos > preCheckPos
+                        && duetResFull.contains("CW_ERR|extract_data_ce"));
+        check("RSI-RESTORE-TAR-NS-01: backup & restore use nsenter/plain tar helpers (never toybox tar -C /proc/1/root), rollback CE on failure, and preserve SELinux MLS context",
+                duetBkCmd.contains("nsenter -t 1 -m -- tar -czpf")
+                        && duetBkCmd.contains("cw_tar_c ")
+                        && duetResFull.contains("nsenter -t 1 -m -- tar -xzpf")
+                        && duetResFull.contains("cw_tar_x ")
+                        && !duetResFull.contains("tar -xzpf '/data/local/tmp/claudewilson/apks/duet/26121817_1'/data_ce.tar.gz -C \"$CE\"")
+                        && !duetResFull.contains("tar -xzf '/data/local/tmp/claudewilson/apks/duet/26121817_1'/data_de.tar.gz -C \"$DE\"")
+                        && duetResFull.contains("PREV=\"$CE/.cw_prev_$$\"")
+                        && duetResFull.contains("find \"$PREV\" -mindepth 1 -maxdepth 1 -exec mv {} \"$CE/\"")
+                        && duetResFull.contains("CE_CTX=$(stat -c %C \"$CE\"")
+                        && duetResFull.contains("chcon -hR \"$CE_CTX\""));
+        String emptyProbeCmd = TargetVersionPolicy.buildHasBackupableDataCommand("com.anthropic.claude");
+        check("RSI-BACKUP-EMPTY-GUARD-01: empty-data pre-check excludes cache/code_cache/lib and counts non-dir user files",
+                emptyProbeCmd.contains("/data/user/0/com.anthropic.claude")
+                        && emptyProbeCmd.contains("! -path \"$CE/cache\"")
+                        && emptyProbeCmd.contains("! -path \"$CE/code_cache\"")
+                        && emptyProbeCmd.contains("! -path \"$CE/lib\"")
+                        && emptyProbeCmd.contains("! -type d"));
+        check("BK-DT-01 & BK-OA-01: restore branches cleanly across same_ver_data / downgrade / clean and isolates target dirs",
+                duetResFull.contains("MODE='same_ver_data'")
+                        && duetResFull.contains("MODE='downgrade_reinstall'")
+                        && duetResClean.contains("MODE='clean'")
+                        && !duetResClean.contains("data_ce.tar.gz")
+                        && !TargetVersionPolicy.targetApksDir("duet").equals(TargetVersionPolicy.targetApksDir("claude"))
+                        && !TargetVersionPolicy.targetApksDir("duet").equals(TargetVersionPolicy.targetApksDir("chatgpt")));
+        TargetVersionPolicy.SnapshotMeta sDuet = new TargetVersionPolicy.SnapshotMeta(
+                "26121817_1000", "duet", "com.anthropic.aibo", 26121817L, "1.261218.17",
+                4, 60_000_000L, 0L, false, 1000L, "abc");
+        check("BK-BVA-01: APK-only snapshot reports hasData=false and recent dedup window matches within 15s",
+                sDuet.isValid() && !sDuet.hasData
+                        && TargetVersionPolicy.findRecentSnapshot(
+                                Collections.singletonList(sDuet), 26121817L, 5000L, 15_000L) != null
+                        && TargetVersionPolicy.findRecentSnapshot(
+                                Collections.singletonList(sDuet), 26121817L, 20_000L, 15_000L) == null);
+        TargetVersionPolicy.SnapshotMeta sOld = new TargetVersionPolicy.SnapshotMeta(
+                "26121819_1000", "claude", "com.anthropic.claude", 26121819L, "1.261218.19",
+                5, 80_000_000L, 1_000_000L, true, 1000L, "sha1");
+        TargetVersionPolicy.SnapshotMeta sNew = new TargetVersionPolicy.SnapshotMeta(
+                "26121819_2000", "claude", "com.anthropic.claude", 26121819L, "1.261218.19",
+                5, 80_000_000L, 2_000_000L, true, 2000L, "sha2");
+        TargetVersionPolicy.SnapshotMeta sPrev = new TargetVersionPolicy.SnapshotMeta(
+                "26121019_500", "claude", "com.anthropic.claude", 26121019L, "1.261210.19",
+                5, 80_000_000L, 1_000_000L, true, 500L, "sha0");
+        java.util.List<TargetVersionPolicy.SnapshotMeta> badgeList =
+                java.util.Arrays.asList(sNew, sOld, sPrev);
+        // 1. User restores EARLIER snapshot sOld -> ONLY sOld gets BADGE_CURRENT, newer sNew gets BADGE_SAME_VERSION
+        TargetVersionPolicy.ActiveSnapshotState actOld = TargetVersionPolicy.parseActiveSnapshot(
+                TargetVersionPolicy.formatActiveSnapshot(sOld.snapshotId, 26121819L, 99999L, true));
+        String resolvedOld = TargetVersionPolicy.resolveActiveSnapshotId(actOld, badgeList, 26121819L, 99999L);
+        // 2. External reinstall changes lastUpdateTime -> neither sOld nor sNew falsely claims BADGE_CURRENT
+        String resolvedStaleLut = TargetVersionPolicy.resolveActiveSnapshotId(actOld, badgeList, 26121819L, 88888L);
+        // 3. External upgrade changes versionCode -> invalidated
+        String resolvedStaleVer = TargetVersionPolicy.resolveActiveSnapshotId(actOld, badgeList, 26122519L, 99999L);
+        // 4. DataClean / cleared marker -> neither claims BADGE_CURRENT
+        String resolvedCleared = TargetVersionPolicy.resolveActiveSnapshotId(
+                TargetVersionPolicy.ActiveSnapshotState.none(), badgeList, 26121819L, 99999L);
+        check("BK-BADGE-01: Current badge dynamically follows actual restored/backed-up runtime snapshot (even older ones) and invalidates on drift/wipe",
+                "26121819_1000".equals(resolvedOld)
+                        && TargetVersionPolicy.snapshotBadge(sOld, resolvedOld, 26121819L, 26121019L) == TargetVersionPolicy.BADGE_CURRENT
+                        && TargetVersionPolicy.snapshotBadge(sNew, resolvedOld, 26121819L, 26121019L) == TargetVersionPolicy.BADGE_SAME_VERSION
+                        && TargetVersionPolicy.snapshotBadge(sPrev, resolvedOld, 26121819L, 26121019L) == TargetVersionPolicy.BADGE_AUDITED
+                        && resolvedStaleLut.isEmpty()
+                        && resolvedStaleVer.isEmpty()
+                        && resolvedCleared.isEmpty()
+                        && TargetVersionPolicy.snapshotBadge(sNew, resolvedCleared, 26121819L, 26121019L) == TargetVersionPolicy.BADGE_SAME_VERSION
+                        && TargetVersionPolicy.snapshotBadge(sOld, resolvedCleared, 26121819L, 26121019L) == TargetVersionPolicy.BADGE_SAME_VERSION);
+
+        // ---- v1.0.32 Staging 3D Closed-Loop & Ring Buffer (Forward + Reverse + Stress) ----
+        // 1. StagingDeltaState fixes: ChatGPT global_device_uuid, no_backup/PersistedInstallation,
+        //    RevenueCat, Block Store, resp caches, Claude exit_census, rum-switch, Duet companion prefs.
+        String pStatNew =
+                "/data/data/com.openai.chatgpt/files/datastore/global_device_uuid.json|100:64\n"
+                + "/data/data/com.openai.chatgpt/files/datastore/global_app_settings.json|101:256\n"
+                + "/data/data/com.openai.chatgpt/no_backup/PersistedInstallation.abc.json|102:567\n"
+                + "/data/data/com.openai.chatgpt/shared_prefs/com_revenuecat_purchases_preferences.xml|103:512\n"
+                + "/data/data/com.openai.chatgpt/no_backup/last_logged_out_auth_block_store_attempt_v1|104:0\n"
+                + "/data/data/com.openai.chatgpt/files/sessions/u/p/u_models_response.json|105:2048\n"
+                + "/data/data/com.openai.chatgpt/cache/datadog-x/logs-v2/1798032748526|106:4096\n"
+                + "/data/data/com.openai.chatgpt/cache/datadog-x/datastore_v0/rum/anonymous_id_key|107:36\n";
+        Map<String, String> cgMap = StagingDeltaState.parsePathStatManifest(pStatNew, "chatgpt");
+        check("STG-FIX-01: ChatGPT stat manifest maps global_device_uuid, no_backup FID, RevenueCat, BlockStore, resp cache, Datadog",
+                "100:64".equals(cgMap.get("device_uuid"))
+                        && "101:256".equals(cgMap.get("app_settings"))
+                        && "102:567".equals(cgMap.get("firebase_fid"))
+                        && "103:512".equals(cgMap.get("revenuecat_prefs"))
+                        && "104:0".equals(cgMap.get("block_store_attempt"))
+                        && "105:2048".equals(cgMap.get("chatgpt_resp_cache"))
+                        && "106:4096".equals(cgMap.get("datadog_rum"))
+                        && "107:36".equals(cgMap.get("datadog_anonymous"))
+                        && StagingDeltaState.diagnosticArchiveChanged(Collections.singleton("revenuecat_prefs"))
+                        && StagingDeltaState.diagnosticArchiveChanged(Collections.singleton("block_store_attempt")));
+
+        String pStatClaude =
+                "/data/data/com.anthropic.claude/files/datastores/process_exit_census.preferences_pb|201:48\n"
+                + "/data/data/com.anthropic.claude/no_backup/rum-switch/off_26121819_0_off_0_0_|202:0\n"
+                + "/data/data/com.anthropic.aibo/shared_prefs/device_id_prefs.xml|203:180\n";
+        Map<String, String> clMap = StagingDeltaState.parsePathStatManifest(pStatClaude, "claude");
+        check("STG-FIX-02: Claude stat manifest maps exit_census, rum_switch, and companion Duet shared_prefs",
+                "201:48".equals(clMap.get("process_exit_census"))
+                        && "202:0".equals(clMap.get("rum_switch"))
+                        && "203:180".equals(clMap.get("companion_duet"))
+                        && StagingDeltaState.diagnosticArchiveChanged(Collections.singleton("process_exit_census"))
+                        && StagingDeltaState.diagnosticArchiveChanged(Collections.singleton("rum_switch"))
+                        && StagingDeltaState.diagnosticArchiveChanged(Collections.singleton("companion_duet")));
+
+        // 2. DiagnosticArchiveParser & Checklist 3D closed-loop verification
+        Map<String, String> stgRaw = new LinkedHashMap<String, String>();
+        stgRaw.put("revenuecat_prefs", "<string name=\"storefrontCacheKey\">US</string>");
+        stgRaw.put("block_store_attempt", "1798000000:0");
+        stgRaw.put("process_exit_census", "1798000100:48\nreported_through_epoch_ms");
+        stgRaw.put("rum_switch", "off_26121819_0_off_0_0_");
+        stgRaw.put("companion_duet", "v=1.261218.17 cfg=synced did=a1b2c3d4 ck=1 pb=0 proc=stopped");
+        DiagnosticArchiveParser.Bundle stgBundle = DiagnosticArchiveParser.parse("chatgpt", stgRaw, 1798010000000L);
+        Map<String, String> stgSigs = new LinkedHashMap<String, String>();
+        for (DiagnosticArchiveParser.DimSignal s : stgBundle.dimSignals) {
+            stgSigs.put(s.signalKey, s.signalValue);
+        }
+        StringBuilder stgMd = new StringBuilder();
+        DiagnosticArchiveParser.appendMarkdown(stgMd, stgBundle.httpEvents, stgBundle.dimSignals);
+        check("STG-3D-01: DiagnosticArchiveParser parses all 5 new staging signals into DimSignal + Markdown",
+                "US".equals(stgSigs.get("revenuecat_storefront"))
+                        && stgSigs.containsKey("block_store_attempt")
+                        && "reported (48B)".equals(stgSigs.get("process_exit_census"))
+                        && "off_26121819_0_off_0_0_".equals(stgSigs.get("datadog_rum_switch"))
+                        && stgSigs.get("companion_duet_state").contains("did=a1b2c3d4")
+                        && stgMd.toString().contains("revenuecat_storefront")
+                        && stgMd.toString().contains("process_exit_census"),
+                "sigs=" + stgSigs);
+
+        // DiagnosticClassifier flags restricted RevenueCat storefront (CN) as WARN while US is OK
+        Map<String, String> rcDataCn = new LinkedHashMap<String, String>();
+        rcDataCn.put("revenuecat_storefront", "CN");
+        rcDataCn.put("block_store_attempt", "attempted");
+        RiskModel rcModelCn = ChatGptChecklist.build(rcDataCn, Collections.<String, String>emptyMap(),
+                snapAtt, "America/Los_Angeles", "US", 1798010000L, false);
+        Map<String, DiagnosticClassifier.DimensionGroup> rcClsCn = DiagnosticClassifier.classify(rcModelCn);
+        String rcStCn = "";
+        for (DiagnosticClassifier.Entry e : rcClsCn.get(DiagnosticClassifier.DIM_IDENTITY).entries) {
+            if ("sdk.revenuecat.storefront".equals(e.item.id())) rcStCn = e.status;
+        }
+        Map<String, String> rcDataUs = Collections.singletonMap("revenuecat_storefront", "US");
+        RiskModel rcModelUs = ChatGptChecklist.build(rcDataUs, Collections.<String, String>emptyMap(),
+                snapAtt, "America/Los_Angeles", "US", 1798010000L, false);
+        String rcStUs = "";
+        for (DiagnosticClassifier.Entry e : DiagnosticClassifier.classify(rcModelUs)
+                .get(DiagnosticClassifier.DIM_IDENTITY).entries) {
+            if ("sdk.revenuecat.storefront".equals(e.item.id())) rcStUs = e.status;
+        }
+        check("STG-3D-02: DiagnosticClassifier warns on restricted RevenueCat storefront (CN) and passes US",
+                DiagnosticClassifier.ST_WARN.equals(rcStCn) && DiagnosticClassifier.ST_OK.equals(rcStUs),
+                "cn=" + rcStCn + " us=" + rcStUs);
+
+        // Play Integrity token/verdict dynamically resolves to ST_OK under native-tee-direct or T2 ready,
+        // and ST_RISK under expired/public test keybox (no longer static dead boundary).
+        Map<String, String> piNativeData = Collections.singletonMap("keystore_module",
+                "module=tricky_store keybox=present claude=missing kb_state=aosp-sw [native-tee-direct]");
+        RiskModel piNativeClaude = ClaudeChecklist.build(piNativeData, Collections.<String, String>emptyMap(),
+                snapAtt, "Australia/Melbourne", "AU", false);
+        RiskModel piNativeGpt = ChatGptChecklist.build(piNativeData, Collections.<String, String>emptyMap(),
+                snapAtt, "America/Los_Angeles", "US", 1798010000L, false);
+        Map<String, String> piT2OkData = Collections.singletonMap("keystore_module",
+                "module=tricky_store keybox=present claude=gen kb_state=valid");
+        RiskModel piT2OkClaude = ClaudeChecklist.build(piT2OkData, Collections.<String, String>emptyMap(),
+                snapAtt, "Asia/Seoul", "KR", false);
+        Map<String, String> piT2BadData = Collections.singletonMap("keystore_module",
+                "module=tricky_store keybox=present claude=gen kb_state=aosp-sw");
+        RiskModel piT2BadClaude = ClaudeChecklist.build(piT2BadData, Collections.<String, String>emptyMap(),
+                snapAtt, "Asia/Seoul", "KR", false);
+        check("PI-T2-01: Play Integrity token & verdict resolve to ST_OK under native-tee-direct/T2-ready and ST_RISK under aosp-sw",
+                DiagnosticClassifier.ST_OK.equals(diagStatus(DiagnosticClassifier.classify(piNativeClaude),
+                        DiagnosticClassifier.DIM_INTEGRITY, "integrity.play_token"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(DiagnosticClassifier.classify(piNativeGpt),
+                        DiagnosticClassifier.DIM_INTEGRITY, "integrity.verdict"))
+                        && DiagnosticClassifier.ST_OK.equals(diagStatus(DiagnosticClassifier.classify(piT2OkClaude),
+                        DiagnosticClassifier.DIM_INTEGRITY, "integrity.play_token"))
+                        && DiagnosticClassifier.ST_RISK.equals(diagStatus(DiagnosticClassifier.classify(piT2BadClaude),
+                        DiagnosticClassifier.DIM_INTEGRITY, "integrity.play_token")));
+
+        // 3. Ring Buffer & Spool Forward + Reverse + Stress Tests
+        // 3a. Forward: spool append + ring rotation at MAX_SPOOL_BYTES preserves newline boundaries & newest frames
+        byte[] spoolBuf = new byte[0];
+        int capTest = 4096;
+        int keepTest = 1024;
+        for (int i = 0; i < 120; i++) {
+            String ln = TelemetryRingCodec.encodeLine("claude", 1798000000000L + i, "Firelog",
+                    Collections.singletonMap("country", "AU_" + i), null) + "\n";
+            spoolBuf = TelemetryRingCodec.compactSpoolTail(spoolBuf,
+                    ln.getBytes(java.nio.charset.StandardCharsets.UTF_8), capTest, keepTest);
+            if (spoolBuf.length > capTest) {
+                check("RING-FWD-01: Spool compact never exceeds cap", false, "len=" + spoolBuf.length);
+                break;
+            }
+        }
+        String spoolText = new String(spoolBuf, java.nio.charset.StandardCharsets.UTF_8);
+        List<TelemetryRingCodec.Record> spoolRecs = TelemetryRingCodec.decodeBatch(spoolText);
+        boolean startsClean = spoolText.startsWith(TelemetryRingCodec.MAGIC);
+        String newestCountry = spoolRecs.isEmpty() ? "" : spoolRecs.get(spoolRecs.size() - 1).fields.get("country");
+        check("RING-FWD-01: Spool ring compaction bounds <=cap, snaps to clean CWTM1 line boundary, keeps newest frame",
+                spoolBuf.length <= capTest && startsClean && "AU_119".equals(newestCountry) && spoolRecs.size() >= 10,
+                "len=" + spoolBuf.length + " recs=" + spoolRecs.size() + " newest=" + newestCountry);
+
+        // 3b. Reverse: partial line mid-stream, truncated spool reset, oversized no-newline line, stale future seq, tiny maxBytes
+        String partialBody = TelemetryRingCodec.encodeLine("duet", 1798000001000L, "Firelog",
+                Collections.singletonMap("locale", "en-AU"), null) + "\nCWTM1|duet|1798000002000|Firelog|cou";
+        int partialBytes = partialBody.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        TelemetryRingCodec.SpoolSlice slPartial = TelemetryRingCodec.consumeSpoolSlice(
+                partialBody, 0L, partialBytes + 50L);
+        int completeLineBytes = (partialBody.substring(0, partialBody.indexOf('\n') + 1))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        TelemetryRingCodec.SpoolSlice slRotated = TelemetryRingCodec.consumeSpoolSlice("", 400000L, 128000L);
+        StringBuilder hugeGarbage = new StringBuilder(60000);
+        for (int i = 0; i < 60000; i++) hugeGarbage.append('X');
+        TelemetryRingCodec.SpoolSlice slOversized = TelemetryRingCodec.consumeSpoolSlice(
+                hugeGarbage.toString(), 0L, 120000L);
+        byte[] singleOversizedAppend = TelemetryRingCodec.compactSpoolTail(
+                new byte[0], hugeGarbage.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8), 4096, 1024);
+        TelemetryRingCodec.RingBuffer revRing = new TelemetryRingCodec.RingBuffer(16);
+        revRing.offerBatch(null);
+        revRing.offerBatch(new byte[0]);
+        revRing.offerBatch("CORRUPT_FRAME_NO_MAGIC".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        revRing.offerBatch(TelemetryRingCodec.encodeProbe("chatgpt"));
+        String validL = TelemetryRingCodec.encodeLine("chatgpt", 1798000003000L, "Statsig",
+                Collections.singletonMap("locale", "ko-KR"), null);
+        revRing.offerBatch(TelemetryRingCodec.encodeBatchFrame(Collections.singletonList(validL)));
+        TelemetryRingCodec.DrainBatch futureCursor = revRing.drainSince(999999L, 4096);
+        TelemetryRingCodec.DrainBatch tinyCap = revRing.drainSince(-5L, 10);
+        check("RING-REV-01: Reverse handling for partial line, rotated spool reset, oversized no-newline line, corrupt frames, and stale future cursor",
+                slPartial.records.size() == 1 && slPartial.nextOffset == completeLineBytes && !slPartial.cursorReset
+                        && slRotated.cursorReset && slRotated.nextOffset == 0L
+                        && slOversized.records.isEmpty() && slOversized.nextOffset == 60000L
+                        && singleOversizedAppend.length == 0
+                        && revRing.size() == 1
+                        && futureCursor.recordCount == 0 && futureCursor.nextSeq == 1L
+                        && tinyCap.recordCount == 1 && tinyCap.nextSeq == 1L,
+                "pOff=" + slPartial.nextOffset + "/" + completeLineBytes
+                        + " rot=" + slRotated.cursorReset + " ovOff=" + slOversized.nextOffset
+                        + " fut=" + futureCursor.nextSeq + " tiny=" + tinyCap.recordCount);
+
+        // Regression for real-device bug: RootShell trailing-'\n' strip on 1-line & EOF auto-compact chunk
+        String stripped1Line = TelemetryRingCodec.encodeLine("duet", 1798099999000L, "Firelog",
+                Collections.singletonMap("model", "EOF_STRIP_1"), null);
+        long strippedSize = stripped1Line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 1L;
+        TelemetryRingCodec.SpoolSlice slStripped1 = TelemetryRingCodec.consumeSpoolSlice(
+                stripped1Line, 0L, strippedSize);
+        String strippedMulti = stripped1Line + "\n" + stripped1Line;
+        long compactFileSize = 420000L;
+        long compactReq = compactFileSize - (strippedMulti.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 1L);
+        TelemetryRingCodec.SpoolSlice slStrippedCompact = TelemetryRingCodec.consumeSpoolSlice(
+                strippedMulti, compactReq, compactFileSize);
+        check("RING-REV-02: Trailing-newline stripped at EOF still decodes 1-line & triggers >=384KB auto-compact",
+                slStripped1.records.size() == 1 && slStripped1.nextOffset == strippedSize
+                        && slStrippedCompact.records.size() == 2
+                        && slStrippedCompact.nextOffset == compactFileSize
+                        && slStrippedCompact.shouldCompact,
+                "s1=" + slStripped1.records.size() + "/" + slStripped1.nextOffset + "vs" + strippedSize
+                        + " sc=" + slStrippedCompact.records.size() + "/" + slStrippedCompact.shouldCompact);
+
+        // 3c. Stress: 50,000 frames into RingBuffer(256) + 2MB continuous spool stream across all 3 targets
+        TelemetryRingCodec.RingBuffer stressRing = new TelemetryRingCodec.RingBuffer(256);
+        String[] targets3 = {"claude", "duet", "chatgpt"};
+        int totalStressFrames = 50000;
+        for (int b = 0; b < totalStressFrames; b += 50) {
+            List<String> lines = new ArrayList<String>(50);
+            for (int j = 0; j < 50; j++) {
+                int seqNum = b + j;
+                lines.add(TelemetryRingCodec.encodeLine(targets3[seqNum % 3],
+                        1798000000000L + seqNum, "Firelog",
+                        Collections.singletonMap("mcc_mnc", "50501_" + seqNum), null));
+            }
+            stressRing.offerBatch(TelemetryRingCodec.encodeBatchFrame(lines));
+        }
+        TelemetryRingCodec.DrainBatch stressDrain = stressRing.drainSince(0L, 1024 * 1024);
+        List<TelemetryRingCodec.Record> stressRecs = TelemetryRingCodec.decodeBatch(stressDrain.payload);
+        String firstKept = stressRecs.isEmpty() ? "" : stressRecs.get(0).fields.get("mcc_mnc");
+        String lastKept = stressRecs.isEmpty() ? "" : stressRecs.get(stressRecs.size() - 1).fields.get("mcc_mnc");
+        byte[] stressSpool = new byte[0];
+        int maxObservedSpool = 0;
+        long totalStreamedBytes = 0L;
+        for (int k = 0; k < 4200; k++) {
+            StringBuilder chunk = new StringBuilder(900);
+            for (int r = 0; r < 10; r++) {
+                int id = k * 10 + r;
+                chunk.append(TelemetryRingCodec.encodeLine(targets3[id % 3],
+                        1798010000000L + id, "Firelog",
+                        Collections.singletonMap("country", "AU_" + id), null)).append('\n');
+            }
+            byte[] cb = chunk.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            totalStreamedBytes += cb.length;
+            stressSpool = TelemetryRingCodec.compactSpoolTail(stressSpool, cb,
+                    TelemetryRingCodec.MAX_SPOOL_BYTES, TelemetryRingCodec.SPOOL_ROTATE_KEEP_BYTES);
+            if (stressSpool.length > maxObservedSpool) maxObservedSpool = stressSpool.length;
+        }
+        List<TelemetryRingCodec.Record> finalSpoolRecs = TelemetryRingCodec.decodeBatch(
+                new String(stressSpool, java.nio.charset.StandardCharsets.UTF_8));
+        String lastSpoolVal = finalSpoolRecs.isEmpty() ? ""
+                : finalSpoolRecs.get(finalSpoolRecs.size() - 1).fields.get("country");
+        check("RING-STRESS-01: 50K-frame RAM ring & >2MB disk spool ring stay strictly bounded with exact newest-window preservation",
+                stressRing.size() == 256
+                        && stressDrain.recordCount == 256
+                        && stressDrain.droppedCount == (totalStressFrames - 256)
+                        && "50501_49744".equals(firstKept)
+                        && "50501_49999".equals(lastKept)
+                        && totalStreamedBytes > 2_000_000L
+                        && maxObservedSpool <= TelemetryRingCodec.MAX_SPOOL_BYTES
+                        && "AU_41999".equals(lastSpoolVal),
+                "ringSize=" + stressRing.size() + " drop=" + stressDrain.droppedCount
+                        + " first=" + firstKept + " last=" + lastKept
+                        + " streamed=" + totalStreamedBytes + " maxSpool=" + maxObservedSpool
+                        + " lastSpool=" + lastSpoolVal);
+
+        // Fix #5: IpGuardPolicy daemon heartbeat (Android 15 SELinux /sys/class/net fallback)
+        long hbNow = 1798085000000L;
+        String hbOk = IpGuardPolicy.formatGuardHeartbeat(hbNow - 15_000L, true);
+        String hbDown = IpGuardPolicy.formatGuardHeartbeat(hbNow - 5_000L, false);
+        String hbStale = IpGuardPolicy.formatGuardHeartbeat(hbNow - 95_000L, true);
+        String hbEdge = IpGuardPolicy.formatGuardHeartbeat(hbNow - 90_000L, true);
+        check("IPG-HB-01: fresh tun=1 passes, tun=0 triggers net:vpn-down, >90s triggers net:guard-stale, ==90s & missing pass",
+                "".equals(IpGuardPolicy.evaluateGuardHeartbeat(hbOk, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && IpGuardPolicy.SIGNAL_VPN_DOWN.equals(
+                                IpGuardPolicy.evaluateGuardHeartbeat(hbDown, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && IpGuardPolicy.SIGNAL_GUARD_STALE.equals(
+                                IpGuardPolicy.evaluateGuardHeartbeat(hbStale, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && "".equals(IpGuardPolicy.evaluateGuardHeartbeat(hbEdge, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && "".equals(IpGuardPolicy.evaluateGuardHeartbeat("", hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && IpGuardPolicy.isStaleLockResolved("AU", IpGuardPolicy.SIGNAL_GUARD_STALE)
+                        && RootArtifactPolicy.hidden(IpGuardPolicy.GUARD_HEARTBEAT_PATH)
+                        && IpGuardPolicy.shellStopCommand().contains(IpGuardPolicy.GUARD_HEARTBEAT_PATH),
+                "ok=" + hbOk + " down=" + hbDown + " stale=" + hbStale);
+
+        // Architecture A + B: kernel default-deny tunnel-only firewall (cw_bg_tun_lock) & EXPECT_VPN_SVC
+        IpGuardPolicy.Config tunCfgOn = new IpGuardPolicy.Config(true, true, IpGuardPolicy.DRIFT_KILL, true);
+        IpGuardPolicy.Config tunCfgNoDrop = new IpGuardPolicy.Config(false, true, IpGuardPolicy.DRIFT_KILL, true);
+        String tunApply = IpGuardPolicy.shellApplyTunLockUidsCommand(java.util.Arrays.asList("10391", "10412", "bad;rm"));
+        String tunClear = IpGuardPolicy.shellClearTunLockCommand();
+        String syncWithVpn = IpGuardPolicy.shellSyncCommand(BodyguardPolicy.MODE_BLOCK_KILL, tunCfgOn,
+                "com.walter.claudewilson", "claude", "com.anthropic.claude", "Claude", "AU",
+                java.util.Collections.singleton("CN"));
+        check("IPG-AB-01: shouldEngageTunLock strictly requires BLOCK_KILL + killOnDrop + expectTun",
+                IpGuardPolicy.shouldEngageTunLock(BodyguardPolicy.MODE_BLOCK_KILL, tunCfgOn, true)
+                        && !IpGuardPolicy.shouldEngageTunLock(BodyguardPolicy.MODE_BLOCK_KILL, tunCfgOn, false)
+                        && !IpGuardPolicy.shouldEngageTunLock(BodyguardPolicy.MODE_OBSERVE, tunCfgOn, true)
+                        && !IpGuardPolicy.shouldEngageTunLock(BodyguardPolicy.MODE_OFF, tunCfgOn, true)
+                        && !IpGuardPolicy.shouldEngageTunLock(BodyguardPolicy.MODE_BLOCK_KILL, tunCfgNoDrop, true),
+                "policy gating");
+        check("IPG-AB-02: cw_bg_tun_lock permits lo/tun+/wg+/warp+, rejects only numeric target UIDs, cleans on stop/uninstall, sync writes EXPECT_VPN_SVC",
+                tunApply.contains("iptables ip6tables")
+                        && tunApply.contains("-N " + IpGuardPolicy.IPTABLES_TUN_LOCK_CHAIN)
+                        && tunApply.contains("-o lo -j RETURN")
+                        && tunApply.contains("-o tun+ -j RETURN")
+                        && tunApply.contains("-o wg+ -j RETURN")
+                        && tunApply.contains("-m owner --uid-owner 10391 -j REJECT")
+                        && tunApply.contains("-m owner --uid-owner 10412 -j REJECT")
+                        && !tunApply.contains("bad;rm")
+                        && tunClear.contains("-X " + IpGuardPolicy.IPTABLES_TUN_LOCK_CHAIN)
+                        && IpGuardPolicy.shellUnblockAllCommand().contains(IpGuardPolicy.IPTABLES_TUN_LOCK_CHAIN)
+                        && IpGuardPolicy.shellStopCommand().contains(IpGuardPolicy.IPTABLES_TUN_LOCK_CHAIN)
+                        && IpGuardPolicy.shellUninstallCleanupCommand(java.util.Collections.singleton("claude"))
+                                .contains(IpGuardPolicy.IPTABLES_TUN_LOCK_CHAIN)
+                        && syncWithVpn.contains("EXPECT_VPN_SVC=$EXP_VPN_SVC"),
+                "tunApply=" + tunApply.substring(0, Math.min(120, tunApply.length())));
+
+        // RSI Tree #1 (Identity Rebirth): DataCleanPolicy domain matching & strict clean output verification
+        java.util.List<String> claudeDoms = DataCleanPolicy.parseDomainsCsv("claude.ai, anthropic.com, BAD DOMAIN");
+        check("RSI-REBIRTH-01: IndexedDB & QuotaManager storage_key domain matching rejects suffix spoofs",
+                claudeDoms.size() == 2
+                        && DataCleanPolicy.matchesIndexedDbDir("https_claude.ai_0.indexeddb.leveldb", claudeDoms)
+                        && DataCleanPolicy.matchesIndexedDbDir("https_console.anthropic.com_0.indexeddb.blob", claudeDoms)
+                        && !DataCleanPolicy.matchesIndexedDbDir("https_evilclaude.ai_0.indexeddb.leveldb", claudeDoms)
+                        && !DataCleanPolicy.matchesIndexedDbDir("https_m.youtube.com_0.indexeddb.leveldb", claudeDoms)
+                        && DataCleanPolicy.matchesStorageKey("https://claude.ai/", claudeDoms)
+                        && DataCleanPolicy.matchesStorageKey("https://auth.anthropic.com/^0https://claude.ai", claudeDoms)
+                        && !DataCleanPolicy.matchesStorageKey("https://notclaude.ai/", claudeDoms),
+                "doms=" + claudeDoms);
+        check("RSI-REBIRTH-02: DataCleanPolicy.verifyCleanOutput rejects residual cookies/webstorage/rebirth_state",
+                DataCleanPolicy.verifyCleanOutput(
+                        "CLEAR pkg=com.anthropic.claude user=0 rc=0 out=Success\n"
+                                + "INTERNAL user=0 ce=0 de=0 ext=0\n"
+                                + "REBIRTH_STATE REBIRTH_STATE_REMAIN=0\n"
+                                + "BROWSER_CLEAN user=0 pkg=com.android.chrome COOKIES_DELETED=4 COOKIES_REMAIN=0\n"
+                                + "WEBSTORAGE_CLEAN user=0 pkg=com.android.chrome WEB_STORAGE_DELETED=2 WEB_STORAGE_REMAIN=0\nDONE")
+                        && !DataCleanPolicy.verifyCleanOutput(
+                                "CLEAR pkg=com.anthropic.claude user=0 rc=0 out=Success\n"
+                                        + "INTERNAL user=0 ce=0 de=0 ext=0\n"
+                                        + "REBIRTH_STATE REBIRTH_STATE_REMAIN=1\nDONE")
+                        && !DataCleanPolicy.verifyCleanOutput(
+                                "CLEAR pkg=com.anthropic.claude user=0 rc=0 out=Success\n"
+                                        + "INTERNAL user=0 ce=0 de=0 ext=0\n"
+                                        + "WEBSTORAGE_CLEAN user=0 pkg=com.android.chrome WEB_STORAGE_DELETED=1 WEB_STORAGE_REMAIN=1\nDONE"),
+                "clean output verification");
+
+        // RSI-REBIRTH-03 & 04: Multi-engine browser coverage (Samsung Internet, Firefox/Gecko TCP, Opera, WebView, dynamic discovery)
+        java.util.List<String> mergedBrowsers = DataCleanPolicy.mergeBrowserPackages(
+                java.util.Arrays.asList("com.custom.mybrowser", "bad;rm", "com.sec.android.app.sbrowser"));
+        check("RSI-REBIRTH-03: Gecko storage/cookie matchers cover direct & Total Cookie Protection partitioned keys while rejecting spoofs",
+                DataCleanPolicy.matchesGeckoStorageDir("https+++claude.ai", claudeDoms)
+                        && DataCleanPolicy.matchesGeckoStorageDir("https+++auth.anthropic.com+443", claudeDoms)
+                        && DataCleanPolicy.matchesGeckoStorageDir("https+++challenges.cloudflare.com^partitionKey=%28https%2Cclaude.ai%29", claudeDoms)
+                        && !DataCleanPolicy.matchesGeckoStorageDir("https+++evilclaude.ai", claudeDoms)
+                        && !DataCleanPolicy.matchesGeckoStorageDir("https+++www.googletagmanager.com^partitionKey=%28https%2Cgemini.google%29", claudeDoms)
+                        && DataCleanPolicy.matchesGeckoCookieRow(".claude.ai", "", claudeDoms)
+                        && DataCleanPolicy.matchesGeckoCookieRow(".cloudflare.com", "^partitionKey=(https,claude.ai)", claudeDoms)
+                        && !DataCleanPolicy.matchesGeckoCookieRow(".cloudflare.com", "^partitionKey=(https,google.com)", claudeDoms)
+                        && !DataCleanPolicy.matchesGeckoCookieRow(".evilclaude.ai", "", claudeDoms),
+                "gecko matchers");
+        check("RSI-REBIRTH-04: Multi-browser catalog & dynamic merge cover Chrome, Samsung Internet, Firefox/Gecko, Opera, WebView, and custom browsers",
+                mergedBrowsers.size() >= 30
+                        && "com.custom.mybrowser".equals(mergedBrowsers.get(0))
+                        && !mergedBrowsers.contains("bad;rm")
+                        && mergedBrowsers.contains("com.sec.android.app.sbrowser")
+                        && mergedBrowsers.contains("org.mozilla.firefox")
+                        && mergedBrowsers.contains("com.opera.browser")
+                        && mergedBrowsers.contains("com.duckduckgo.mobile.android")
+                        && TargetRegistry.isFallbackCompanionBrowser("com.sec.android.app.sbrowser.beta")
+                        && TargetRegistry.isFallbackCompanionBrowser("org.mozilla.fenix")
+                        && TargetRegistry.isFallbackCompanionBrowser("com.duckduckgo.mobile.android"),
+                "browsers=" + mergedBrowsers.size());
+
+        // RSI Tree #2 (Model Spoofing): Single-Source GPU (Vulkan+GLES+WebGL), ModelSpoofCoherence, & TrickyStorePolicy
+        PersonaSynth.VulkanGpu p9Gpu = PersonaSynth.vulkanGpuForModel("google", "Pixel 9 Pro", "Tensor G4");
+        PersonaSynth.VulkanGpu s25Gpu = PersonaSynth.vulkanGpuForModel("samsung", "SM-S938B", "SM8750");
+        PersonaSynth.ModelSpoofCoherence cohCross = PersonaSynth.evaluateModelSpoofCoherence(
+                "samsung", "SM-S938B", "SM8750", 35,
+                "google", "Pixel 9 Pro", "Tensor G4", "14",
+                KeyboxValidator.DIAG_KEYBOX_AOSP_SW);
+        PersonaSynth.ModelSpoofCoherence cohSame = PersonaSynth.evaluateModelSpoofCoherence(
+                "samsung", "SM-S938B", "SM8750", 35,
+                "samsung", "SM-S928B", "SM8650", "15",
+                KeyboxValidator.DIAG_READY);
+        check("RSI-SPOOF-01: Single-source GPU tuple aligns Vulkan/GLES/WebGL and coherence detects cross-SoC/SDK-inversion/keybox-downgrade",
+                p9Gpu != null && "ARM".equals(p9Gpu.glVendor) && "Mali-G715".equals(p9Gpu.glRenderer)
+                        && s25Gpu != null && "Qualcomm".equals(s25Gpu.glVendor) && "Adreno (TM) 830".equals(s25Gpu.glRenderer)
+                        && cohCross.crossSoc && cohCross.sdkInversion && cohCross.keyboxDowngrade && cohCross.hasRisk()
+                        && !cohSame.crossSoc && !cohSame.sdkInversion && !cohSame.keyboxDowngrade && !cohSame.hasRisk(),
+                "p9=" + (p9Gpu == null ? "null" : p9Gpu.glVendor + "/" + p9Gpu.glRenderer));
+
+        java.util.List<String> claudeAttestPkgs = TrickyStorePolicy.activeAttestationPackages(TargetRegistry.CLAUDE, null);
+        java.util.List<String> gptAttestPkgs = TrickyStorePolicy.activeAttestationPackages(TargetRegistry.CHATGPT, null);
+        String origTeesim = "{\"version\": 1, \"profiles\": {\"custom_bank\": {\"keybox\": \"bank.xml\", \"apps\": [\"com.bank.app\"]}, "
+                + "\"default\": {\"keybox\": \"my_real.xml\", \"serial\": \"ABC123\", \"apps\": [\"com.user.extra\"]}}}";
+        String mergedTeesim = TrickyStorePolicy.mergeTeesimConfigJson(origTeesim,
+                "google", "caiman", "caiman", "Google", "Pixel 9 Pro", "2026-12-05", "15", claudeAttestPkgs);
+        String alignedFp = TrickyStorePolicy.alignFingerprintRelease(
+                "google/caiman/caiman:14/AD1A.240530.047/12000000:user/release-keys",
+                TrickyStorePolicy.resolveAttestationRelease("14", "15"));
+        check("RSI-SPOOF-02: TrickyStorePolicy scopes active target group, preserves TEESimulator custom profiles/keybox/serial/apps, and prevents SDK inversion",
+                claudeAttestPkgs.contains("com.anthropic.claude")
+                        && claudeAttestPkgs.contains("com.anthropic.aibo")
+                        && !claudeAttestPkgs.contains("com.openai.chatgpt")
+                        && gptAttestPkgs.contains("com.openai.chatgpt")
+                        && !gptAttestPkgs.contains("com.anthropic.claude")
+                        && mergedTeesim.contains("\"custom_bank\"")
+                        && mergedTeesim.contains("\"my_real.xml\"")
+                        && mergedTeesim.contains("\"ABC123\"")
+                        && mergedTeesim.contains("\"com.user.extra\"")
+                        && mergedTeesim.contains("\"com.anthropic.aibo\"")
+                        && mergedTeesim.contains("\"osVersion\": \"15\"")
+                        && alignedFp.contains(":15/"),
+                "fp=" + alignedFp);
+
+        // Sixth-sense #1: Companion mutual visibility (Claude <-> Duet allowed in allowlist; ChatGPT stays hidden)
+        java.util.Set<String> emptyAllow = java.util.Collections.emptySet();
+        check("RSI-COMP-VIS-01: Claude and companion Duet see each other in allowlist mode while ChatGPT stays hidden",
+                TargetRegistry.isSameTargetGroup("com.anthropic.claude", "com.anthropic.aibo")
+                        && TargetRegistry.isSameTargetGroup("com.anthropic.aibo", "com.anthropic.claude")
+                        && !TargetRegistry.isSameTargetGroup("com.anthropic.claude", "com.openai.chatgpt")
+                        && !AppVisibilityPolicy.isHidden(AppVisibilityPolicy.MODE_ALLOWLIST, emptyAllow, null, false,
+                                "com.anthropic.claude", false, "com.anthropic.aibo")
+                        && !AppVisibilityPolicy.isHidden(AppVisibilityPolicy.MODE_ALLOWLIST, emptyAllow, null, false,
+                                "com.anthropic.aibo", false, "com.anthropic.claude")
+                        && AppVisibilityPolicy.isHidden(AppVisibilityPolicy.MODE_ALLOWLIST, emptyAllow, null, false,
+                                "com.openai.chatgpt", false, "com.anthropic.claude"),
+                "companion allowlist visibility");
+
+        // Sixth-sense #3: Dynamic TUN/TPROXY state transition & 3-field guard.hb parsing
+        String hb3Vpn = IpGuardPolicy.formatGuardHeartbeat(hbNow - 5_000L, true, IpGuardPolicy.HB_TUN_VPN_SVC);
+        String hb3Down = IpGuardPolicy.formatGuardHeartbeat(hbNow - 5_000L, false, IpGuardPolicy.HB_TUN_VPN_SVC);
+        String hb3Tproxy = IpGuardPolicy.formatGuardHeartbeat(hbNow - 5_000L, true, IpGuardPolicy.HB_TUN_NONE);
+        String hb3Stale = IpGuardPolicy.formatGuardHeartbeat(hbNow - 95_000L, true, IpGuardPolicy.HB_TUN_ROOT);
+        check("RSI-DYN-TUN-01: resolveDynamicExpectTun promotes on TUN, clears on TPROXY, holds on sudden drop; 3-field guard.hb parses cleanly",
+                IpGuardPolicy.resolveDynamicExpectTun(false, true, false)
+                        && !IpGuardPolicy.resolveDynamicExpectTun(true, false, true)
+                        && IpGuardPolicy.resolveDynamicExpectTun(true, false, false)
+                        && !IpGuardPolicy.resolveDynamicExpectTun(false, false, true)
+                        && IpGuardPolicy.parseGuardHeartbeatTunMode(hb3Vpn) == IpGuardPolicy.HB_TUN_VPN_SVC
+                        && IpGuardPolicy.parseGuardHeartbeatTunMode(hb3Tproxy) == IpGuardPolicy.HB_TUN_NONE
+                        && IpGuardPolicy.parseGuardHeartbeatTunMode(hb3Stale) == IpGuardPolicy.HB_TUN_ROOT
+                        && IpGuardPolicy.parseGuardHeartbeatTunMode(hbOk) == -1
+                        && "".equals(IpGuardPolicy.evaluateGuardHeartbeat(hb3Vpn, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && IpGuardPolicy.SIGNAL_VPN_DOWN.equals(
+                                IpGuardPolicy.evaluateGuardHeartbeat(hb3Down, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && IpGuardPolicy.SIGNAL_GUARD_STALE.equals(
+                                IpGuardPolicy.evaluateGuardHeartbeat(hb3Stale, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS)),
+                "hb3Vpn=" + hb3Vpn + " hb3Tproxy=" + hb3Tproxy);
+
+        // Name-agnostic kernel tun_flags + target-UID route detection & dynamic cw_bg_tun_lock allowlist
+        String rtTun0 = IpGuardPolicy.parseRouteDevice("1.1.1.1 dev tun0 table tun0 src 198.18.0.1 uid 10391\n    cache");
+        String rtMeta = IpGuardPolicy.parseRouteDevice("1.1.1.1 dev meta0 table 100 src 172.19.0.1 uid 10391");
+        String rtWlan = IpGuardPolicy.parseRouteDevice("1.1.1.1 via 192.168.1.1 dev wlan0 table wlan0 src 192.168.1.4 uid 10229");
+        String rtUnreach = IpGuardPolicy.parseRouteDevice("RTNETLINK answers: Network is unreachable");
+        String hb4Meta = IpGuardPolicy.formatGuardHeartbeat(hbNow - 5_000L, true, IpGuardPolicy.HB_TUN_ROOT, "meta0");
+        String hb4Bad = IpGuardPolicy.formatGuardHeartbeat(hbNow - 5_000L, true, IpGuardPolicy.HB_TUN_ROOT, "epdg0");
+        check("RSI-TUN-FLAGS-01: parseRouteDevice and isActiveTargetTunnelIface detect custom TUN via tun_flags, exclude epdg/wlan0, and parse 4-field guard.hb",
+                "tun0".equals(rtTun0)
+                        && "meta0".equals(rtMeta)
+                        && "wlan0".equals(rtWlan)
+                        && rtUnreach.isEmpty()
+                        && IpGuardPolicy.isActiveTargetTunnelIface("meta0", true, true)
+                        && IpGuardPolicy.isActiveTargetTunnelIface("sing0", true, true)
+                        && !IpGuardPolicy.isActiveTargetTunnelIface("meta0", true, false)
+                        && !IpGuardPolicy.isActiveTargetTunnelIface("epdg0", true, true)
+                        && !IpGuardPolicy.isActiveTargetTunnelIface("wlan0", true, true)
+                        && !IpGuardPolicy.isActiveTargetTunnelIface("rmnet_data0", true, true)
+                        && !IpGuardPolicy.isActiveTargetTunnelIface("bad;rm", true, true)
+                        && IpGuardPolicy.parseGuardHeartbeatTunMode(hb4Meta) == IpGuardPolicy.HB_TUN_ROOT
+                        && "meta0".equals(IpGuardPolicy.parseGuardHeartbeatTunIface(hb4Meta))
+                        && IpGuardPolicy.parseGuardHeartbeatTunIface(hb4Bad).isEmpty()
+                        && "".equals(IpGuardPolicy.evaluateGuardHeartbeat(hb4Meta, hbNow, IpGuardPolicy.GUARD_HEARTBEAT_STALE_MS))
+                        && IpGuardPolicy.classifyNetlinkLine("Deleted 27: meta0: <POINTOPOINT,NOARP> state DOWN", "meta0")
+                                == IpGuardPolicy.NETLINK_TUN_DROP,
+                "rtMeta=" + rtMeta + " hb4Meta=" + hb4Meta);
+
+        String tunApplyCustom = IpGuardPolicy.shellApplyTunLockUidsCommand(
+                java.util.Arrays.asList("10391"),
+                java.util.Arrays.asList("meta0", "tun0", "epdg0", "wlan0", "bad;rm"));
+        String quickGpt = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "chatgpt");
+        check("RSI-TUN-FLAGS-02: cw_bg_tun_lock allows zt+ and validated custom active TUN while rejecting physical/unsafe ifaces; sync & quick-check use tun_flags + UID route",
+                tunApplyCustom.contains("-o zt+ -j RETURN")
+                        && tunApplyCustom.contains("-o meta0 -j RETURN")
+                        && !tunApplyCustom.contains("-o tun0 -j RETURN")
+                        && !tunApplyCustom.contains("-o epdg0")
+                        && !tunApplyCustom.contains("-o wlan0")
+                        && !tunApplyCustom.contains("bad;rm")
+                        && syncWithVpn.contains("ip route get 1.1.1.1 uid")
+                        && syncWithVpn.contains("/tun_flags")
+                        && syncWithVpn.contains("DEVTYPE=wireguard")
+                        && quickGpt.contains("com.openai.chatgpt")
+                        && quickGpt.contains("/tun_flags"),
+                "tunApplyCustom=" + tunApplyCustom);
+
+        // Doze 12h wake-up guard-stale policy: 10s grace -> OBSERVE when TRANSPORT_VPN is UP, KILL when dead without VPN proof
+        long wakeT0 = 1_800_000_000_000L;
+        check("RSI-DOZE-STALE-01: resolveGuardStaleAction ignores during wake grace, downgrades to OBSERVE when TRANSPORT_VPN is UP, and kills when daemon dead without VPN proof",
+                IpGuardPolicy.resolveGuardStaleAction(true, wakeT0, wakeT0 + 3_000L, IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS)
+                        == IpGuardPolicy.STALE_ACTION_IGNORE
+                        && IpGuardPolicy.resolveGuardStaleAction(false, wakeT0, wakeT0 + 9_999L, IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS)
+                                == IpGuardPolicy.STALE_ACTION_IGNORE
+                        && IpGuardPolicy.resolveGuardStaleAction(true, wakeT0, wakeT0 + 10_000L, IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS)
+                                == IpGuardPolicy.STALE_ACTION_OBSERVE
+                        && IpGuardPolicy.resolveGuardStaleAction(false, wakeT0, wakeT0 + 10_000L, IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS)
+                                == IpGuardPolicy.STALE_ACTION_KILL,
+                "doze stale policy");
+
+        // Plan B: snapshot restore surgical browser-only cleanup verifier
+        check("RSI-RESTORE-BROWSER-01: DataCleanPolicy.verifyBrowserCleanOutput enforces DONE and zero residual cookies/webstorage",
+                DataCleanPolicy.verifyBrowserCleanOutput(
+                        "BROWSER_CLEAN user=0 pkg=com.android.chrome COOKIES_DELETED=2 COOKIES_REMAIN=0\n"
+                                + "WEBSTORAGE_CLEAN user=0 pkg=com.android.chrome WEB_STORAGE_DELETED=1 WEB_STORAGE_REMAIN=0\nDONE")
+                        && DataCleanPolicy.verifyBrowserCleanOutput("DONE")
+                        && !DataCleanPolicy.verifyBrowserCleanOutput("")
+                        && !DataCleanPolicy.verifyBrowserCleanOutput(
+                                "BROWSER_CLEAN user=0 pkg=com.android.chrome COOKIES_DELETED=0 COOKIES_REMAIN=1\nDONE")
+                        && !DataCleanPolicy.verifyBrowserCleanOutput(
+                                "WEBSTORAGE_CLEAN user=0 pkg=org.mozilla.firefox WEB_STORAGE_DELETED=0 WEB_STORAGE_REMAIN=1\nDONE"),
+                "browser-only clean verifier");
+
+        // 3-mode Scenario Playbook state machine (New Account / Existing Account / Banned Rebirth)
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbNewDom =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.NEW_ACCOUNT,
+                                true, "JP", "203.0.113.10", false, "",
+                                false, false, false,
+                                true, "JP", 0,
+                                true, false, false, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbNewGlobal =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.NEW_ACCOUNT,
+                                true, "AU", "203.0.113.11", false, "",
+                                false, false, false,
+                                true, "AU", 0,
+                                false, false, true, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbExist =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.EXISTING_ACCOUNT,
+                                true, "AU", "203.0.113.11", false, "",
+                                false, false, false,
+                                true, "AU", 0,
+                                false, false, true, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbRebirthSameIp =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "US", "203.0.113.50", false, "203.0.113.50",
+                                false, true, false,
+                                true, "US", 0,
+                                false, false, false, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbRebirthCleanNext =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "US", "203.0.113.51", false, "203.0.113.50",
+                                false, true, false,
+                                true, "US", 0,
+                                false, true, false, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbRebirthDone =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "US", "203.0.113.51", false, "203.0.113.50",
+                                false, true, true,
+                                true, "US", 0,
+                                false, true, true, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result pbRebirthSkipped =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "US", "203.0.113.51", false, "203.0.113.50",
+                                false, true, true,
+                                false, "", 0,
+                                false, true, false, true, true));
+        check("RSI-PLAYBOOK-01: PlaybookPolicy evaluates ordered 3-mode workflows (domestic spoof, existing forbidClean, rebirth clean-first & IP-same block & honest skip)",
+                pbNewDom.totalCount == 4 && pbNewDom.doneCount == 3
+                        && pbNewDom.currentStep != null
+                        && pbNewDom.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.SPOOF_DEVICE_KEY
+                        && "DOMESTIC".equals(pbNewDom.currentStep.tag)
+                        && pbNewGlobal.allDone && pbNewGlobal.doneCount == 4
+                        && pbExist.forbidClean && pbExist.totalCount == 3
+                        && pbExist.currentStep != null
+                        && pbExist.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.BACKUP_CURRENT
+                        && pbRebirthSameIp.totalCount == 5
+                        && pbRebirthSameIp.currentStep != null
+                        && pbRebirthSameIp.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.CLEAN_AND_ROTATE
+                        && pbRebirthSameIp.steps.get(1).id == com.walter.claudewilson.model.PlaybookPolicy.StepId.CHANGE_EXIT_IP
+                        && pbRebirthSameIp.steps.get(1).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.BLOCKED
+                        && "IP_SAME".equals(pbRebirthSameIp.steps.get(1).tag)
+                        && pbRebirthCleanNext.currentStep != null
+                        && pbRebirthCleanNext.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.CLEAN_AND_ROTATE
+                        && pbRebirthCleanNext.steps.get(2).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.BLOCKED
+                        && "KEYBOX".equals(pbRebirthCleanNext.steps.get(2).tag)
+                        && pbRebirthSkipped.steps.get(2).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.SKIPPED
+                        && "KEYBOX".equals(pbRebirthSkipped.steps.get(2).tag)
+                        && pbRebirthSkipped.currentStep != null
+                        && pbRebirthSkipped.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.ALIGN_PERSONA
+                        && pbRebirthDone.allDone && pbRebirthDone.doneCount == 5
+                        && com.walter.claudewilson.model.PlaybookPolicy.Mode.parse("rebirth")
+                                == com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH
+                        && com.walter.claudewilson.model.PlaybookPolicy.Mode.parse("existing")
+                                == com.walter.claudewilson.model.PlaybookPolicy.Mode.EXISTING_ACCOUNT
+                        && com.walter.claudewilson.model.PlaybookPolicy.Mode.parse("unknown")
+                                == com.walter.claudewilson.model.PlaybookPolicy.Mode.NEW_ACCOUNT,
+                "playbook policy");
+
+        // Chained Scenario Tests (RSI-CHAIN-01 .. RSI-CHAIN-06): cross-module sequential state transitions
+        // RSI-CHAIN-01: Reverse-order & repeated-clean infinite-loop regression (CS-01..CS-06)
+        String cs1Tainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "203.0.113.10", "", "", "203.0.113.10|AU");
+        String cs2Tainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "203.0.113.20", "", "", "203.0.113.10|AU");
+        String cs3Tainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "203.0.113.20", "203.0.113.10", "", "");
+        String cs4Tainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "203.0.113.20", "", "203.0.113.10", "");
+        String cs5Tainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "", "", "", "");
+        com.walter.claudewilson.model.PlaybookPolicy.Result cs2Eval =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "JP", "203.0.113.20", false, cs2Tainted,
+                                false, true, true, true, "JP", 0, false, false, true, true, false));
+        com.walter.claudewilson.model.PlaybookPolicy.Result cs6SameIp =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "AU", "203.0.113.10", false, cs1Tainted,
+                                false, true, true, true, "AU", 0, false, false, true, true, false));
+        check("RSI-CHAIN-01: resolveTaintedIpOnClean prevents switch-IP-then-clean infinite loop while still blocking true same-IP rebirth",
+                "203.0.113.10".equals(cs1Tainted)
+                        && "203.0.113.10".equals(cs2Tainted)
+                        && "203.0.113.10".equals(cs3Tainted)
+                        && "203.0.113.10".equals(cs4Tainted)
+                        && "".equals(cs5Tainted)
+                        && cs2Eval.steps.get(0).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.DONE
+                        && cs2Eval.steps.get(1).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.DONE
+                        && cs2Eval.currentStep != null
+                        && cs2Eval.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.SPOOF_DEVICE_KEY
+                        && cs6SameIp.steps.get(0).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.DONE
+                        && cs6SameIp.currentStep != null
+                        && cs6SameIp.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.CHANGE_EXIT_IP
+                        && cs6SameIp.currentStep.status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.BLOCKED
+                        && "IP_SAME".equals(cs6SameIp.currentStep.tag),
+                "cs1=" + cs1Tainted + " cs2=" + cs2Tainted + " cs3=" + cs3Tainted + " cs4=" + cs4Tainted);
+
+        // RSI-CHAIN-02: Full 5-step BANNED_REBIRTH chain (Clean -> Switch IP -> Skip/Setup Model+Key -> Align Persona -> Arm Bodyguard)
+        String rbTainted = "";
+        // Step 0: initial dirty banned account on IP1
+        com.walter.claudewilson.model.PlaybookPolicy.Result rStep1 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "AU", "198.51.100.1", false, rbTainted,
+                                false, true, false, true, "AU", 0, false, false, true, false, false));
+        // Execute Step 1 (Clean on IP1) -> taints IP1
+        rbTainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "198.51.100.1", "", rbTainted, "198.51.100.1|AU");
+        com.walter.claudewilson.model.PlaybookPolicy.Result rStep2Blocked =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "AU", "198.51.100.1", false, rbTainted,
+                                false, true, true, true, "AU", 0, false, false, true, false, false));
+        // Execute Step 2 (Switch VPN to IP2 in JP)
+        com.walter.claudewilson.model.PlaybookPolicy.Result rStep3 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "JP", "198.51.100.2", false, rbTainted,
+                                false, true, true, true, "AU", 0, false, false, true, false, false));
+        // Execute Step 3 (Skip Model/Key honestly) -> advances to Step 4 (Align AU->JP)
+        com.walter.claudewilson.model.PlaybookPolicy.Result rStep4 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "JP", "198.51.100.2", false, rbTainted,
+                                false, true, true, true, "AU", 0, false, false, true, false, true));
+        // Execute Step 4 (Align Persona to JP) -> advances to Step 5 (Arm Bodyguard)
+        com.walter.claudewilson.model.PlaybookPolicy.Result rStep5 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "JP", "198.51.100.2", false, rbTainted,
+                                false, true, true, true, "JP", 0, false, false, true, false, true));
+        // Execute Step 5 (Arm BLOCK_KILL) -> allDone 5/5!
+        com.walter.claudewilson.model.PlaybookPolicy.Result rDone =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.BANNED_REBIRTH,
+                                true, "JP", "198.51.100.2", false, rbTainted,
+                                false, true, true, true, "JP", 0, false, false, true, true, true));
+        check("RSI-CHAIN-02: Full 5-step BANNED_REBIRTH sequential chain advances strictly 1->2->3->4->5->allDone without regression",
+                rStep1.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.CLEAN_AND_ROTATE
+                        && rStep2Blocked.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.CHANGE_EXIT_IP
+                        && rStep2Blocked.currentStep.status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.BLOCKED
+                        && rStep3.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.SPOOF_DEVICE_KEY
+                        && rStep4.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.ALIGN_PERSONA
+                        && "JP->AU".equals(rStep4.currentStep.tag)
+                        && rStep5.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.ARM_BODYGUARD
+                        && rDone.allDone && rDone.doneCount == 5,
+                "rebirth 5-step chain");
+
+        // RSI-CHAIN-03: EXISTING_ACCOUNT chain (No backup -> Backup -> Align -> Arm) keeps forbidClean=true
+        com.walter.claudewilson.model.PlaybookPolicy.Result ex1 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.EXISTING_ACCOUNT,
+                                true, "US", "198.51.100.9", false, "",
+                                false, false, false, false, "", 0, false, false, true, false, false));
+        com.walter.claudewilson.model.PlaybookPolicy.Result ex2 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.EXISTING_ACCOUNT,
+                                true, "US", "198.51.100.9", false, "",
+                                true, false, false, false, "", 0, false, false, true, false, false));
+        com.walter.claudewilson.model.PlaybookPolicy.Result ex3 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.EXISTING_ACCOUNT,
+                                true, "US", "198.51.100.9", false, "",
+                                true, false, false, true, "US", 0, false, false, true, true, false));
+        check("RSI-CHAIN-03: EXISTING_ACCOUNT chain enforces Backup->Align->Arm with forbidClean invariant across all steps",
+                ex1.forbidClean && ex1.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.BACKUP_CURRENT
+                        && ex2.forbidClean && ex2.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.ALIGN_PERSONA
+                        && ex3.forbidClean && ex3.allDone && ex3.doneCount == 3,
+                "existing account chain");
+
+        // RSI-CHAIN-04: NEW_ACCOUNT chain with restricted exit -> switch to non-restricted -> domestic OEM skip -> arm
+        com.walter.claudewilson.model.PlaybookPolicy.Result nw1 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.NEW_ACCOUNT,
+                                true, "CN", "114.114.114.114", true, "",
+                                false, false, false, false, "", 0, true, false, false, false, false));
+        com.walter.claudewilson.model.PlaybookPolicy.Result nw2 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.NEW_ACCOUNT,
+                                true, "SG", "198.51.100.77", false, "",
+                                false, false, false, true, "SG", 0, true, false, false, false, true));
+        com.walter.claudewilson.model.PlaybookPolicy.Result nw3 =
+                com.walter.claudewilson.model.PlaybookPolicy.evaluate(
+                        new com.walter.claudewilson.model.PlaybookPolicy.Input(
+                                com.walter.claudewilson.model.PlaybookPolicy.Mode.NEW_ACCOUNT,
+                                true, "SG", "198.51.100.77", false, "",
+                                false, false, false, true, "SG", 0, true, false, false, true, true));
+        check("RSI-CHAIN-04: NEW_ACCOUNT chain blocks restricted exit, advances past honest domestic skip, and finishes on Arm Bodyguard",
+                nw1.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.PROBE_EXIT
+                        && nw1.currentStep.status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.BLOCKED
+                        && "RESTRICTED".equals(nw1.currentStep.tag)
+                        && nw2.steps.get(2).status == com.walter.claudewilson.model.PlaybookPolicy.StepStatus.SKIPPED
+                        && nw2.currentStep.id == com.walter.claudewilson.model.PlaybookPolicy.StepId.ARM_BODYGUARD
+                        && nw3.allDone && nw3.doneCount == 4,
+                "new account chain");
+
+        // RSI-CHAIN-05: Repeated clean after already switching IP (user double-clicks Clean on fresh IP)
+        String dblTainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "198.51.100.2", "198.51.100.1", "198.51.100.1", "");
+        String tplTainted = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                "198.51.100.3", "", dblTainted, "");
+        check("RSI-CHAIN-05: Repeated DataClean on fresh IPs never overwrites original tainted IP (zero infinite loop)",
+                "198.51.100.1".equals(dblTainted) && "198.51.100.1".equals(tplTainted),
+                "dbl=" + dblTainted + " tpl=" + tplTainted);
+
+        // RSI-CHAIN-06: Doze wake + IP drift lock + auto-unlock + Playbook READY consistency chain
+        int dozeObs = IpGuardPolicy.resolveGuardStaleAction(true, wakeT0, wakeT0 + 12_000L, IpGuardPolicy.GUARD_STALE_WAKE_GRACE_MS);
+        IpGuardPolicy.Config chainCfg = new IpGuardPolicy.Config(true, true, "KILL", "WARN", true);
+        java.util.Set<String> chainRest = new java.util.HashSet<String>(java.util.Arrays.asList("CN", "HK", "MO", "RU"));
+        IpGuardPolicy.Verdict vDrift = IpGuardPolicy.evaluateForTarget(
+                "BLOCK_KILL", chainCfg, "AU", "198.51.100.10", "AU", "198.51.100.20", "JP", false, false, "", chainRest);
+        boolean canUnlockBack = IpGuardPolicy.canAutoUnlockIpLock(
+                chainCfg, "198.51.100.10", "AU", "198.51.100.11", "AU", false, false, chainRest);
+        check("RSI-CHAIN-06: Doze VPN-UP observe -> AU->JP drift kill -> return AU auto-unlock consistency chain",
+                dozeObs == IpGuardPolicy.STALE_ACTION_OBSERVE && vDrift.isKill() && canUnlockBack,
+                "doze=" + dozeObs + " drift=" + vDrift.action + " unlock=" + canUnlockBack);
     }
 
     // ---- harness -----------------------------------------------------------------------

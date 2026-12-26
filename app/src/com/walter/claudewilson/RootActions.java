@@ -119,11 +119,114 @@ final class RootActions {
         if (json == null || json.isEmpty()) {
             return "refused: empty persona";
         }
+        String userId = Dashboard.activeUserId();
         String enriched = enrichDynamicEnvironment(json);
         String out = writeConfig(target.configPath(), enriched);
-        ensureTelemetrySpool(target, Dashboard.activeUserId());
+        ensureTelemetrySpool(target, userId);
         cleanupLegacyTargetFiles(target);
+        clearStaleMemLockIfUnlocked(target);
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            if (comp.hooksEnabled()) {
+                String compBg = context != null
+                        ? BodyguardStore.payloadJson(context, comp.id(), userId)
+                        : null;
+                writeConfig(comp.configPath(),
+                        withTargetAndBodyguard(enriched, comp.id(), compBg));
+                ensureTelemetrySpool(comp, userId);
+                cleanupLegacyTargetFiles(comp);
+                clearStaleMemLockIfUnlocked(comp);
+            }
+        }
+        syncActiveTarget(target);
         return out;
+    }
+
+    /**
+     * Enforces single-active-target-group isolation on disk: writes {@code active.target} to the
+     * active primary target id and removes any stale payload JSON files belonging to other target
+     * groups (so e.g. locking Persona on Claude can never leave a stale {@code chatgpt.json}
+     * allowing ChatGPT to open). Passing {@code null} clears {@code active.target} for Native mode.
+     */
+    void syncActiveTarget(TargetSpec activeTarget) {
+        if (!RootShell.shellReady()) {
+            return;
+        }
+        String activeFile = CONFIG_DIR + "/active.target";
+        if (activeTarget == null) {
+            RootShell.run("rm -f " + activeFile + " && sync", 32, 2000L);
+            return;
+        }
+        TargetSpec activePrimary = com.walter.claudewilson.model.TargetRegistry.primaryOf(activeTarget);
+        String primaryId = activePrimary != null ? activePrimary.id() : activeTarget.id();
+        StringBuilder rm = new StringBuilder();
+        for (TargetSpec other : com.walter.claudewilson.model.TargetRegistry.all()) {
+            TargetSpec otherPrimary = com.walter.claudewilson.model.TargetRegistry.primaryOf(other);
+            if (otherPrimary != activePrimary) {
+                rm.append(' ').append(other.configPath());
+                if (!other.legacyConfigPath().isEmpty()) {
+                    rm.append(' ').append(other.legacyConfigPath());
+                }
+            }
+        }
+        String dirPerm = RootShell.rootReady()
+                ? "chmod 777 " + CONFIG_DIR
+                : "(chmod 777 " + CONFIG_DIR + " 2>/dev/null || chmod 755 " + CONFIG_DIR + " 2>/dev/null || true)";
+        String script = "mkdir -p " + CONFIG_DIR
+                + " && " + dirPerm
+                + (rm.length() > 0 ? " && rm -f" + rm : "")
+                + " && rm -f " + activeFile
+                + " && printf '%s' '" + primaryId + "' > " + activeFile
+                + " && chmod 644 " + activeFile
+                + " && sync";
+        RootShell.run(script, 64, 3000L);
+    }
+
+    /**
+     * Clears any transient in-memory {@code SystemBodyguardHooks} {@code NO_PERSONA} auto-lock
+     * once a valid persona is published, without overriding an active explicit disk {@code .lock}.
+     */
+    private void clearStaleMemLockIfUnlocked(TargetSpec target) {
+        if (target == null || !RootShell.rootReady()) {
+            return;
+        }
+        String dir = CONFIG_DIR + "/lock";
+        String lockFile = dir + "/" + target.id() + ".lock";
+        String unlockFile = dir + "/" + target.id() + ".unlock";
+        String now = String.valueOf(System.currentTimeMillis());
+        RootShell.run("if [ ! -f " + lockFile + " ]; then mkdir -p " + dir
+                + " && chmod 755 " + dir
+                + " && printf '%s' '" + now + "' > " + unlockFile
+                + " && chmod 644 " + unlockFile + "; fi", 32, 2000L);
+    }
+
+    /** Rewrites the canonical {@code "target"} field so companion configs pass {@code HookConfig.validFor}. */
+    static String withTargetId(String json, String targetId) {
+        return withTargetAndBodyguard(json, targetId, null);
+    }
+
+    /**
+     * Rewrites the canonical {@code "target"} field and, when supplied, substitutes the companion
+     * target's own audited {@code "bodyguard"} allowlist payload so each companion enforces its
+     * own exact signal baseline rather than inheriting the primary target's broader allowlist.
+     */
+    static String withTargetAndBodyguard(String json, String targetId, String bodyguardJson) {
+        if (json == null || json.isEmpty() || targetId == null || targetId.isEmpty()) {
+            return json;
+        }
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject(json);
+            obj.put("target", targetId);
+            if (bodyguardJson != null && !bodyguardJson.isEmpty()) {
+                org.json.JSONObject bgObj = new org.json.JSONObject(bodyguardJson);
+                if (bgObj.has("mode")
+                        && (!bgObj.optString("version", "").isEmpty() || bgObj.has("allowApis"))) {
+                    obj.put("bodyguard", bgObj);
+                }
+            }
+            return obj.toString();
+        } catch (Throwable ignored) {
+            return json;
+        }
     }
 
     /**
@@ -272,6 +375,30 @@ final class RootActions {
         return new java.util.ArrayList<String>(pkgs);
     }
 
+    /**
+     * Force-stops discovered companion browsers (Chrome / Custom Tabs) so the next OAuth or
+     * Turnstile page cold-starts with the freshly published region/locale/timezone/IPv6/model
+     * persona instead of reusing a stale background Chromium process.
+     */
+    void forceStopCompanionBrowsers() {
+        if (context == null || !RootShell.rootReady()) {
+            return;
+        }
+        java.util.List<String> browsers = discoverCompanionBrowsers(context);
+        if (browsers.isEmpty()) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : browsers) {
+            if (ShellQuote.packageName(pkg)) {
+                sb.append("am force-stop ").append(pkg).append(" >/dev/null 2>&1 || true; ");
+            }
+        }
+        if (sb.length() > 0) {
+            RootShell.run(sb.toString(), 64, 5000L);
+        }
+    }
+
     private static boolean isValidCompanionBrowserPkg(String pkg, String selfPkg) {
         if (pkg == null || pkg.isEmpty() || "android".equals(pkg) || pkg.equals(selfPkg)) {
             return false;
@@ -329,12 +456,18 @@ final class RootActions {
         if (target == null) {
             return "refused: no target";
         }
-        String script = "rm -f " + target.configPath();
+        String script = "rm -f " + target.configPath() + " " + CONFIG_DIR + "/active.target";
         if (!target.legacyConfigPath().isEmpty()) {
             script += " " + target.legacyConfigPath();
         }
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            script += " " + comp.configPath();
+        }
         String out = RootShell.runCapture(script + " && sync");
         cleanupLegacyTargetFiles(target);
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            cleanupLegacyTargetFiles(comp);
+        }
         return out;
     }
 
@@ -378,15 +511,25 @@ final class RootActions {
                     + " ; am force-stop " + target.packageName()
                     + " 2>/dev/null || true";
         } else {
+            String selfPkg = context != null ? context.getPackageName() : "";
+            String cancelNotif = ShellQuote.packageName(selfPkg)
+                    ? " ; APK=$(pm path " + selfPkg + " 2>/dev/null | cut -d: -f2); "
+                      + "[ -n \"$APK\" ] && su 2000 -c \"app_process -Djava.class.path=$APK /system/bin "
+                      + "com.walter.claudewilson.Bridge cancel-notif 'cw_ip_" + target.id() + "'\" >/dev/null 2>&1 || true"
+                    : "";
             script = "mkdir -p " + dir
                     + " && chmod 755 " + dir
                     + " && rm -f " + lockFile + " " + lockReasonFile
                     + " && printf '%s' '" + now + "' > " + unlockFile
                     + " && chmod 644 " + unlockFile
                     + " && " + com.walter.claudewilson.model.IpGuardPolicy.shellUnblockUidCommand(target.packageName())
+                    + cancelNotif
                     + " 2>/dev/null || true";
         }
         RootShell.run(script, 64);
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            syncBodyguardLock(comp, locked);
+        }
     }
 
     /** Reads the pinned first-use baseline IP + ISO ({@code [ip, iso]}) directly from disk. */
@@ -576,6 +719,22 @@ final class RootActions {
                         mode, cfg, exp, pinned[0], pinned[1],
                         isLocked, isIpLocked, net.egIp, net.egCc,
                         expectProxy, proxyUp, restricted);
+        long graceNowMs = System.currentTimeMillis();
+        String graceRaw = readTinyText(new java.io.File(
+                com.walter.claudewilson.model.IpGuardPolicy.restoreGracePath(target.id())));
+        if (!graceRaw.isEmpty()) {
+            if (com.walter.claudewilson.model.IpGuardPolicy.isRestoreGraceSatisfied(
+                    graceRaw, exp, net.egCc, graceNowMs)) {
+                clearRestoreGraceFiles(target);
+            } else if (sync.action == com.walter.claudewilson.model.IpGuardPolicy.SYNC_LOCK
+                    && !"vpn_down".equals(sync.kind)) {
+                boolean targetAlive = isTargetGroupRunning(target);
+                if (com.walter.claudewilson.model.IpGuardPolicy.shouldDeferLockForRestoreGrace(
+                        graceRaw, exp, net.egCc, targetAlive, graceNowMs)) {
+                    return false;
+                }
+            }
+        }
         if (sync.action == com.walter.claudewilson.model.IpGuardPolicy.SYNC_NONE) {
             return false;
         }
@@ -588,7 +747,7 @@ final class RootActions {
                 updateLastTargetIp(target, net.egIp, net.egCc);
             }
             syncBodyguardLock(target, false);
-            BodyguardStore.setLocked(context, target.id(), false);
+            BodyguardStore.setLockedGroup(context, target, false);
             return true;
         }
         String actionTok = sync.action == com.walter.claudewilson.model.IpGuardPolicy.SYNC_LOCK
@@ -610,16 +769,54 @@ final class RootActions {
             cmd.append(" && printf '%s' ").append(ShellQuote.quote(sig))
                     .append(" > ").append(ShellQuote.quote(reasonPath))
                     .append(" && chmod 644 ").append(ShellQuote.quote(reasonPath));
+            for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+                String compReasonPath = com.walter.claudewilson.model.IpGuardPolicy.lockReasonPath(comp.id());
+                cmd.append(" && printf '%s' ").append(ShellQuote.quote(sig))
+                        .append(" > ").append(ShellQuote.quote(compReasonPath))
+                        .append(" && chmod 644 ").append(ShellQuote.quote(compReasonPath));
+            }
         }
         RootShell.run(cmd.toString(), 64);
         if (sync.action == com.walter.claudewilson.model.IpGuardPolicy.SYNC_LOCK) {
             syncBodyguardLock(target, true);
-            BodyguardStore.setLocked(context, target.id(), true);
+            BodyguardStore.setLockedGroup(context, target, true);
             BodyguardStore.setLockReason(context, target.id(), sig);
+            for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+                BodyguardStore.setLockReason(context, comp.id(), sig);
+            }
         } else if (sync.rollBaseline) {
             updateLastTargetIp(target, net.egIp, net.egCc);
         }
         return true;
+    }
+
+    private void clearRestoreGraceFiles(TargetSpec target) {
+        if (target == null) {
+            return;
+        }
+        StringBuilder rm = new StringBuilder("rm -f ");
+        rm.append(ShellQuote.quote(
+                com.walter.claudewilson.model.IpGuardPolicy.restoreGracePath(target.id())));
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            rm.append(' ').append(ShellQuote.quote(
+                    com.walter.claudewilson.model.IpGuardPolicy.restoreGracePath(comp.id())));
+        }
+        rm.append(" 2>/dev/null || true");
+        RootShell.run(rm.toString(), 64);
+    }
+
+    private boolean isTargetGroupRunning(TargetSpec target) {
+        if (target == null) {
+            return false;
+        }
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("pidof ").append(ShellQuote.quote(target.packageName()));
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            cmd.append(' ').append(ShellQuote.quote(comp.packageName()));
+        }
+        cmd.append(" 2>/dev/null || true");
+        String out = RootShell.run(cmd.toString(), 128);
+        return out != null && !out.trim().isEmpty();
     }
 
     private static boolean readExpectProxyFromConf() {

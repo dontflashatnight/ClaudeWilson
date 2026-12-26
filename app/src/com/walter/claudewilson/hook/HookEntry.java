@@ -17,6 +17,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public final class HookEntry implements IXposedHookLoadPackage {
     private static final String LOG = "ClaudeWilsonHook";
     static volatile boolean debugLog;
+    static volatile boolean debugProbeActive;
 
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam param) {
         if ("android".equals(param.packageName)
@@ -37,6 +38,16 @@ public final class HookEntry implements IXposedHookLoadPackage {
             return;
         }
         try {
+            String activePrimary = HookConfig.readActiveTarget();
+            String specPrimary = TargetRegistry.primaryOf(spec).id();
+            if (!com.walter.claudewilson.model.BodyguardPolicy.isTargetAllowedByActiveLock(
+                    activePrimary, specPrimary)) {
+                BodyguardHooks.enforceWrongActiveTarget(
+                        param.classLoader,
+                        HookConfig.readGuardMode(),
+                        activePrimary);
+                return;
+            }
             HookConfig config = HookConfig.load(spec);
             if (config == null) {
                 // Keep ExitInfo stealth active and fail-closed if Bodyguard is armed in BLOCK_KILL
@@ -44,10 +55,11 @@ public final class HookEntry implements IXposedHookLoadPackage {
                 BodyguardHooks.enforceMissingPersona(
                         param.classLoader,
                         HookConfig.readGuardMode(),
-                        new java.io.File(spec.configPath()).exists());
+                        HookConfig.configFileExists(spec));
                 return;
             }
             debugLog = config.debugLog;
+            debugProbeActive = false;
             HookContext.init();
             BuildHooks.install(param.classLoader, config);
             TelephonyHooks.install(param.classLoader, config);

@@ -66,6 +66,9 @@ public final class ClaudeChecklist {
         out.add(spec("sdk.datadog.anonymous", IDENTITY,
                 "cache/datadog-*/datastore_v0/rum/anonymous_id_key",
                 YES, "reset-local-identity", false, false, null));
+        out.add(spec("sdk.datadog.rum_switch", IDENTITY,
+                "no_backup/rum-switch/*",
+                NO, "rerun-target", false, false, null));
         out.add(spec("sdk.firebase.fid", IDENTITY,
                 "no_backup/PersistedInstallation.*.json",
                 BOUNDARY, "cannot-change", true, false, null));
@@ -97,27 +100,27 @@ public final class ClaudeChecklist {
                 CheckItem.Coverage.SERVER_ONLY));
         out.add(spec("integrity.boot", INTEGRITY,
                 "ro.boot.flash.locked / verifiedbootstate / vbmeta.device_state",
-                NO, "cannot-change", true, false, null));
+                NO, "hook-payload", false, false, null));
         out.add(spec("integrity.selinux", INTEGRITY,
-                "selinuxfs / getenforce", NO, "cannot-change", true, false, null));
+                "selinuxfs / getenforce", NO, "cannot-change", false, false, null));
         out.add(spec("integrity.strongbox", INTEGRITY,
                 "PackageManager FEATURE_STRONGBOX_KEYSTORE",
-                NO, "cannot-change", true, false, null));
+                NO, "cannot-change", false, false, null));
         out.add(spec("integrity.attestation", INTEGRITY,
                 "AndroidKeyStore hardware attestation",
-                NO, "cannot-change", true, false, null));
+                NO, "keystore-module", false, false, null));
         out.add(spec("integrity.play_store", INTEGRITY,
                 "PackageManager com.android.vending",
-                BOUNDARY, "cannot-change", true, false, null));
+                NO, "cannot-change", false, false, null));
         out.add(spec("integrity.gms", INTEGRITY,
                 "PackageManager com.google.android.gms",
-                BOUNDARY, "cannot-change", true, false, null));
+                NO, "cannot-change", false, false, null));
         out.add(spec("integrity.tls", INTEGRITY,
                 "platform trust store eMudhra G3B/G3C",
-                BOUNDARY, "cannot-change", true, false, null));
+                NO, "cannot-change", false, false, null));
         out.add(spec("integrity.installer", INTEGRITY,
                 "PackageManager installSourceInfo",
-                BOUNDARY, "cannot-change", true, false, null));
+                NO, "hook-payload", false, false, null));
         out.add(spec("integrity.keystore_module", INTEGRITY,
                 "keystore2 module (TEESimulator / TrickyStore / OhMyKeymint) + keybox",
                 NO, "cannot-change", false, false, null));
@@ -126,7 +129,10 @@ public final class ClaudeChecklist {
                 "shared_prefs/user_cookies_*.xml",
                 BOUNDARY, "cannot-change", true, false, null));
         out.add(spec("transport.session", TRANSPORT,
-                "shared_prefs/user_cookies_*.xml sessionKeyV3",
+                "shared_prefs/user_cookies_*.xml sessionKey/sessionKeyV3",
+                BOUNDARY, "cannot-change", true, false, null));
+        out.add(spec("transport.trusted_cookie", TRANSPORT,
+                "shared_prefs/user_cookies_*.xml __Host-ant_trusted_device/t3/t4",
                 BOUNDARY, "cannot-change", true, false, null));
         // The datatransport DB is the queued Play Billing metadata, not a live read of the
         // current process. It is still the target's own last observation, so it stays visible;
@@ -214,8 +220,17 @@ public final class ClaudeChecklist {
                 "InputMethodManager allowlist + UsbManager empty",
                 NO, "hook-payload", false, false, null));
         out.add(spec("target.hw_ext", TARGET,
-                "Build BOOTLOADER/ODM_SKU/Radio + Telephony TAC/hasIccCard",
+                "Build/Vulkan/CPU/SoC/uname cross-layer alignment + SIM mode",
                 NO, "hook-payload", false, false, null));
+        out.add(spec("target.active_shields", TARGET,
+                "Bodyguard GREASE QUIC UDP / loopback / TCP RTT / cmd / Chrome companion",
+                NO, "hook-payload", false, false, null));
+        out.add(spec("target.companion_duet", TARGET,
+                "com.anthropic.aibo companion version, duet.json sync, and shared_prefs/DataStore state",
+                NO, "none", false, false, null));
+        out.add(spec("target.exit_census", TARGET,
+                "files/datastores/process_exit_census.preferences_pb",
+                YES, "reset-local-identity", false, false, null));
 
         out.add(spec("system.locale", SYSTEM, "getprop persist.sys.locale",
                 NO, "cannot-change", false, false, null));
@@ -242,43 +257,43 @@ public final class ClaudeChecklist {
         out.add(spec("system.build", SYSTEM, "Build.MODEL + Build.FINGERPRINT",
                 NO, "cannot-change", false, false, null));
         out.add(spec("system.build_tags", SYSTEM, "getprop ro.build.tags",
-                NO, "cannot-change", true, false, null));
+                NO, "hook-payload", false, false, null));
         out.add(spec("permission.location.fine", PERMISSION,
-                "manifest + PackageManager + appops", NO, "cannot-change", true, false, null));
+                "manifest + PackageManager + appops", NO, "cannot-change", false, false, null));
         out.add(spec("permission.location.coarse", PERMISSION,
-                "manifest + PackageManager + appops", NO, "cannot-change", true, false, null));
+                "manifest + PackageManager + appops", NO, "cannot-change", false, false, null));
         out.add(spec("permission.location.background", PERMISSION,
-                "manifest ACCESS_BACKGROUND_LOCATION", NO, "cannot-change", true, false, null));
+                "manifest ACCESS_BACKGROUND_LOCATION", NO, "cannot-change", false, false, null));
         out.add(spec("permission.calendar", PERMISSION,
-                "manifest READ/WRITE_CALENDAR", NO, "cannot-change", true, false, null));
+                "manifest READ/WRITE_CALENDAR", NO, "cannot-change", false, false, null));
         out.add(spec("permission.microphone", PERMISSION,
-                "manifest RECORD_AUDIO", NO, "cannot-change", true, false, null));
+                "manifest RECORD_AUDIO", NO, "cannot-change", false, false, null));
         out.add(spec("permission.health", PERMISSION,
-                "manifest android.permission.health.*", NO, "cannot-change", true, false, null));
+                "manifest android.permission.health.*", NO, "cannot-change", false, false, null));
         out.add(spec("permission.screen_capture", PERMISSION,
-                "manifest DETECT_SCREEN_CAPTURE", NO, "cannot-change", true, false, null));
+                "manifest DETECT_SCREEN_CAPTURE", NO, "cannot-change", false, false, null));
         out.add(spec("permission.wifi", PERMISSION,
-                "manifest NEARBY_WIFI_DEVICES", NO, "cannot-change", true, false, null));
+                "manifest NEARBY_WIFI_DEVICES", NO, "cannot-change", false, false, null));
         out.add(spec("permission.bluetooth_scan", PERMISSION,
-                "manifest BLUETOOTH_SCAN", NO, "cannot-change", true, false, null));
+                "manifest BLUETOOTH_SCAN", NO, "cannot-change", false, false, null));
         out.add(spec("permission.bluetooth_connect", PERMISSION,
-                "manifest BLUETOOTH_CONNECT", NO, "cannot-change", true, false, null));
+                "manifest BLUETOOTH_CONNECT", NO, "cannot-change", false, false, null));
         out.add(spec("permission.activity_recognition", PERMISSION,
-                "manifest ACTIVITY_RECOGNITION", NO, "cannot-change", true, false, null));
+                "manifest ACTIVITY_RECOGNITION", NO, "cannot-change", false, false, null));
         out.add(spec("permission.body_sensors", PERMISSION,
-                "manifest BODY_SENSORS", NO, "cannot-change", true, false, null));
+                "manifest BODY_SENSORS", NO, "cannot-change", false, false, null));
         out.add(spec("location.mode", LOCATION,
                 "Settings.Secure location_mode", NO, "cannot-change", false, false, null));
         out.add(spec("location.provider", LOCATION,
                 "Settings.Secure location_providers_allowed", NO, "cannot-change", false, false,
                 null));
         out.add(spec("location.appops", LOCATION,
-                "cmd appops get <pkg> FINE/COARSE_LOCATION", NO, "cannot-change", true, false,
+                "cmd appops get <pkg> FINE/COARSE_LOCATION", NO, "cannot-change", false, false,
                 null));
         out.add(spec("location.mock", LOCATION,
-                "cmd appops get <pkg> MOCK_LOCATION", NO, "cannot-change", true, false, null));
+                "cmd appops get <pkg> MOCK_LOCATION", NO, "cannot-change", false, false, null));
         out.add(spec("location.last_request", LOCATION,
-                "target hookcheck location_served/location_last", NO, "cannot-change", true,
+                "target hookcheck location_served/location_last", NO, "hook-payload", false,
                 false, null));
         return Collections.unmodifiableList(out);
     }
@@ -364,6 +379,7 @@ public final class ClaudeChecklist {
         out.add(value(item("sdk.sift.fingerprint"), data.get("sift_fingerprint")));
         out.add(value(item("sdk.sentry.installation"), data.get("sentry_installation")));
         out.add(value(item("sdk.datadog.anonymous"), data.get("datadog_anonymous")));
+        out.add(value(item("sdk.datadog.rum_switch"), data.get("rum_switch")));
         out.add(value(item("sdk.firebase.fid"), data.get("firebase_fid")));
 
         out.add(value(item("account.local_handle"), data.get("account_handle")));
@@ -394,6 +410,7 @@ public final class ClaudeChecklist {
 
         out.add(value(item("transport.cfuvid"), count(data.get("cfuvid"))));
         out.add(value(item("transport.session"), count(data.get("session"))));
+        out.add(value(item("transport.trusted_cookie"), count(data.get("trusted_cookie"))));
         out.add(transport(item("transport.datatransport.country"), data,
                 "transport_country"));
         out.add(transport(item("transport.datatransport.locale"), data,
@@ -444,25 +461,34 @@ public final class ClaudeChecklist {
         // A self-check written by an older module has no detailed evidence fields. Treat it as
         // stale instead of claiming the target's file was unreadable.
         boolean detailed = "2".equals(hook.get("selfcheck"));
+        boolean payloadActive = "true".equalsIgnoreCase(data.get("payload_active"));
         out.add(systemNext(item("target.build_parts"), buildParts(hook),
                 data.get("payload_build_parts"), data.get("build_parts"), live && detailed));
         out.add(hook(item("target.sdk"), targetSdk(hook), live && detailed));
-        out.add(hook(item("target.su.paths"), suCount(hook.get("su_paths")), live && detailed));
-        out.add(hook(item("target.su.packages"), suCount(hook.get("su_packages")),
-                live && detailed));
-        out.add(hook(item("target.su.properties"), suProps(hook.get("su_props")),
-                live && detailed));
-        out.add(hook(item("target.su.mounts"), suCount(hook.get("su_mounts")),
-                live && detailed));
-        out.add(networkView(item("target.network_view"), hook, live));
-        out.add(hook(item("target.network_addresses"),
+        out.add(hookOrEffective(item("target.su.paths"), suCount(hook.get("su_paths")),
+                live && detailed, payloadActive ? "0/10" : null, null));
+        out.add(hookOrEffective(item("target.su.packages"), suCount(hook.get("su_packages")),
+                live && detailed, payloadActive ? "0/17" : null,
+                "true".equalsIgnoreCase(data.get("payload_appvis_strict")) ? "strict" : null));
+        out.add(hookOrEffective(item("target.su.properties"), suProps(hook.get("su_props")),
+                live && detailed, payloadActive ? "clean" : null, null));
+        out.add(hookOrEffective(item("target.su.mounts"), suCount(hook.get("su_mounts")),
+                live && detailed, payloadActive ? "0/7" : null, null));
+        out.add(networkView(item("target.network_view"), hook, data, snapshot, live));
+        out.add(hookOrEffective(item("target.network_addresses"),
                 mergeNetAddresses(hook.get("iface_ips"), hook.get("link_addrs")),
-                live && detailed));
-        out.add(hook(item("target.ipv6_spoof"), hook.get("ipv6_spoof"), live && detailed));
+                live && detailed,
+                payloadActive ? effectiveNetAddresses(data, snapshot) : null, null));
+        out.add(hookOrEffective(item("target.ipv6_spoof"), hook.get("ipv6_spoof"),
+                live && detailed,
+                payloadActive ? effectiveIpv6Spoof(data) : null, null));
         out.add(value(item("target.widevine"), data.get("target_widevine")));
         out.add(value(item("target.wifi_caps"), data.get("target_wifi_caps")));
         out.add(value(item("target.ime_usb"), data.get("target_ime_usb")));
         out.add(value(item("target.hw_ext"), data.get("target_hw_ext")));
+        out.add(value(item("target.active_shields"), data.get("target_active_shields")));
+        out.add(value(item("target.companion_duet"), data.get("companion_duet")));
+        out.add(value(item("target.exit_census"), data.get("process_exit_census")));
 
         out.add(value(item("system.locale"), text(snapshot.prop("persist.sys.locale"))));
         out.add(value(item("system.product_locale"),
@@ -509,7 +535,7 @@ public final class ClaudeChecklist {
         out.add(value(item("location.provider"), locationProviders(snapshot)));
         out.add(value(item("location.appops"), locationAppOps(snapshot)));
         out.add(value(item("location.mock"), locationMock(snapshot)));
-        out.add(lastRequest(item("location.last_request"), hook, live));
+        out.add(lastRequest(item("location.last_request"), hook, data, live));
         return RiskModel.evaluate(out, constraints());
     }
 
@@ -536,7 +562,7 @@ public final class ClaudeChecklist {
         return value.value();
     }
 
-    private static CheckItem keystoreModuleItem(CheckItem spec, java.util.Map<String, String> data,
+    public static CheckItem keystoreModuleItem(CheckItem spec, java.util.Map<String, String> data,
                                                 Snapshot snapshot) {
         String raw = data.get("keystore_module");
         if (raw == null || raw.isEmpty()) {
@@ -549,14 +575,146 @@ public final class ClaudeChecklist {
                         snapshot.build().manufacturer(),
                         snapshot.build().model(),
                         snapshot.build().fingerprint());
+        boolean claudeTargeted = raw.contains("claude=gen")
+                || raw.contains("claude=listed")
+                || raw.contains("teesim_cfg=present");
+        boolean nativeTeeHealthy = raw.contains("vboot=green") || raw.contains("tee_broken=false");
+        boolean nativeTeePassthrough = !spoofed && !claudeTargeted && nativeTeeHealthy;
+        boolean daemonDead = raw.contains("daemon=dead");
         boolean ready = !raw.contains("module=none")
+                && !daemonDead
                 && raw.contains("keybox=present")
-                && raw.contains("claude=gen");
-        if (spoofed && domestic && !ready) {
+                && (raw.contains("claude=gen") || raw.contains("teesim_cfg=present"));
+        boolean kbExpired = raw.contains("kb_state=expired");
+        boolean kbAospSw = raw.contains("kb_state=aosp-sw");
+        boolean kbExpiring = raw.contains("kb_state=expiring");
+        if (kbExpired) {
+            ready = false;
+        }
+        if (kbAospSw) {
+            ready = false;
+        }
+        boolean tee2ModelMismatch = false;
+        if (spoofed && snapshot != null && snapshot.platform() != null
+                && snapshot.platform().attestation() != null
+                && snapshot.platform().attestation().available()) {
+            String props = snapshot.platform().attestation().deviceProps();
+            String spoofModel = data.get("payload_device_model");
+            if (props != null && !props.isEmpty() && spoofModel != null && !spoofModel.isEmpty()) {
+                String attModel = extractAttestProp(props, "model");
+                if (!attModel.isEmpty() && !attModel.equalsIgnoreCase(spoofModel)) {
+                    tee2ModelMismatch = true;
+                }
+            }
+        }
+        if (nativeTeePassthrough) {
+            return spec.withValue(raw + " [native-tee-direct]")
+                    .withNote("native_tee_direct_passthrough");
+        }
+        if (daemonDead && !raw.contains("module=none")) {
+            return spec.withValue(raw + " [daemon-stopped]")
+                    .withNote("attest_daemon_stopped");
+        }
+        if (kbExpired) {
+            return spec.withValue(raw + " [keybox-expired]")
+                    .withNote("keybox_cert_expired");
+        }
+        if (kbAospSw) {
+            return spec.withValue(raw + " [keybox-aosp-sw]")
+                    .withNote("keybox_aosp_software_root");
+        }
+        if (spoofed && (domestic || tee2ModelMismatch) && !ready) {
             return spec.withValue(raw + " [tier2-mismatch-risk]")
                     .withNote("sync1_tier2_mismatch_risk");
         }
+        if (kbExpiring) {
+            return spec.withValue(raw + " [keybox-expiring-soon]")
+                    .withNote("keybox_expiring_soon");
+        }
         return spec.withValue(raw);
+    }
+
+    /**
+     * Offline X.509 certificate-chain audit for {@code keybox.xml} public PEM blocks (never reads
+     * private keys). Returns {@code aosp-sw}, {@code expired(YYYY-MM-DD)},
+     * {@code expiring(YYYY-MM-DD)}, {@code valid(YYYY-MM-DD)}, or {@code unparsed}.
+     */
+    public static String inspectKeyboxCerts(String pemText, long nowMs) {
+        if (pemText == null || pemText.trim().isEmpty()) {
+            return "unparsed";
+        }
+        final String begin = "-----BEGIN CERTIFICATE-----";
+        final String end = "-----END CERTIFICATE-----";
+        try {
+            java.security.cert.CertificateFactory cf =
+                    java.security.cert.CertificateFactory.getInstance("X.509");
+            int pos = 0;
+            int count = 0;
+            long earliestNotAfter = Long.MAX_VALUE;
+            boolean aospSw = false;
+            while (true) {
+                int s = pemText.indexOf(begin, pos);
+                if (s < 0) break;
+                int e = pemText.indexOf(end, s);
+                if (e < 0) break;
+                String rawBlock = pemText.substring(s, e + end.length());
+                pos = e + end.length();
+                StringBuilder cleanPem = new StringBuilder();
+                for (String ln : rawBlock.split("\\r?\\n")) {
+                    String tr = ln.trim();
+                    if (!tr.isEmpty()) {
+                        cleanPem.append(tr).append('\n');
+                    }
+                }
+                java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(
+                        cleanPem.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                java.security.cert.X509Certificate cert =
+                        (java.security.cert.X509Certificate) cf.generateCertificate(in);
+                count++;
+                long na = cert.getNotAfter().getTime();
+                if (na < earliestNotAfter) {
+                    earliestNotAfter = na;
+                }
+                String sub = cert.getSubjectX500Principal().getName();
+                String iss = cert.getIssuerX500Principal().getName();
+                if ((sub != null && sub.contains("Software Attestation"))
+                        || (iss != null && iss.contains("Software Attestation"))) {
+                    aospSw = true;
+                }
+            }
+            if (count == 0 || earliestNotAfter == Long.MAX_VALUE) {
+                return "unparsed";
+            }
+            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+            fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            String dateStr = fmt.format(new java.util.Date(earliestNotAfter));
+            if (aospSw) {
+                return "aosp-sw";
+            }
+            if (earliestNotAfter <= nowMs) {
+                return "expired(" + dateStr + ")";
+            }
+            if (earliestNotAfter - nowMs <= 7L * 86400_000L) {
+                return "expiring(" + dateStr + ")";
+            }
+            return "valid(" + dateStr + ")";
+        } catch (Throwable ignored) {
+            return "unparsed";
+        }
+    }
+
+    private static String extractAttestProp(String deviceProps, String key) {
+        String prefix = key + "=";
+        for (String tok : deviceProps.split("\\s+")) {
+            if (tok.startsWith(prefix)) {
+                String val = tok.substring(prefix.length());
+                if (val.endsWith("(sw)")) {
+                    val = val.substring(0, val.length() - 4);
+                }
+                return val.trim();
+            }
+        }
+        return "";
     }
 
     private static String strongBoxValue(Snapshot snapshot) {
@@ -662,22 +820,30 @@ public final class ClaudeChecklist {
                 ? (snapshot.location().mock() ? "mock" : "no-mock") : null;
     }
 
-    private static CheckItem lastRequest(CheckItem spec, java.util.Map<String, String> hook,
-            boolean live) {
+    static CheckItem lastRequest(CheckItem spec, java.util.Map<String, String> hook,
+            java.util.Map<String, String> data, boolean live) {
         String served = hook.get("location_served");
-        if (served == null) {
-            return spec.unreadable();
+        if (served != null) {
+            String age = hook.get("location_last");
+            String value = "served=" + served;
+            if (age != null && !age.startsWith("-")) {
+                value += " last=" + age + "ms";
+            }
+            CheckItem item = spec.withValue(value);
+            if ("0".equals(served)) {
+                item = item.withCoverage(CheckItem.Coverage.NO_RECORD);
+            }
+            return live ? item : item.stale();
         }
-        String age = hook.get("location_last");
-        String value = "served=" + served;
-        if (age != null && !age.startsWith("-")) {
-            value += " last=" + age + "ms";
+        if (data != null && "true".equalsIgnoreCase(data.get("payload_active"))) {
+            if ("true".equalsIgnoreCase(data.get("payload_loc_enabled"))) {
+                String city = data.get("payload_loc_city");
+                return spec.withValue(city != null && !city.isEmpty() ? "spoof:" + city : "spoof")
+                        .withNote("payload-active");
+            }
+            return spec.withValue("blocked").withNote("payload-active");
         }
-        CheckItem item = spec.withValue(value);
-        if ("0".equals(served)) {
-            item = item.withCoverage(CheckItem.Coverage.NO_RECORD);
-        }
-        return live ? item : item.stale();
+        return spec.unreadable();
     }
 
     /**
@@ -780,25 +946,114 @@ public final class ClaudeChecklist {
         return raw;
     }
 
-    /** The target's own filtered interface/proxy view, not the control app's NIC table. */
-    private static CheckItem networkView(CheckItem spec, java.util.Map<String, String> hook,
-                                         boolean live) {
-        String ifaces = hook.get("ifaces");
-        String proxy = hook.get("proxy");
-        if (ifaces == null || proxy == null) {
-            return live ? spec.unreadable() : spec.stale();
+    static CheckItem hookOrEffective(CheckItem spec, String observed, boolean live,
+                                     String effectiveFallback, String note) {
+        if (observed != null) {
+            CheckItem item = spec.withValue(observed);
+            if (note != null && !note.isEmpty()) {
+                item = item.withNote(note);
+            }
+            return live ? item : item.stale();
         }
-        boolean tunnel = false;
-        for (String name : ifaces.split(",")) {
-            String n = name.trim().toLowerCase(Locale.ROOT);
-            if (n.startsWith("tun") || n.startsWith("ppp") || n.startsWith("wg")
-                    || n.startsWith("tap") || n.startsWith("utun")) {
-                tunnel = true;
-                break;
+        if (effectiveFallback != null && !effectiveFallback.isEmpty()) {
+            CheckItem item = spec.withValue(effectiveFallback);
+            return note != null && !note.isEmpty()
+                    ? item.withNote(note) : item.withNote("payload-active");
+        }
+        return live ? spec.unreadable() : spec.stale();
+    }
+
+    static String effectiveIpv6Spoof(java.util.Map<String, String> data) {
+        if (data == null || !"true".equalsIgnoreCase(data.get("payload_active"))) {
+            return null;
+        }
+        if ("true".equalsIgnoreCase(data.get("payload_ipv6_disabled"))) {
+            return "disabled";
+        }
+        String pfx = data.get("payload_ipv6_prefix");
+        return pfx != null && !pfx.trim().isEmpty() ? pfx.trim() : "disabled";
+    }
+
+    static String effectiveNetAddresses(java.util.Map<String, String> data, Snapshot snapshot) {
+        if (data == null || !"true".equalsIgnoreCase(data.get("payload_active"))) {
+            return null;
+        }
+        List<String> ips = new ArrayList<String>();
+        if (snapshot != null && snapshot.network() != null) {
+            for (String line : snapshot.network().addressLines()) {
+                if (line == null) continue;
+                String[] parts = line.trim().split("\\s+");
+                if (parts.length < 2) continue;
+                String iface = parts[0].toLowerCase(Locale.ROOT);
+                String ip = parts[1].trim();
+                if (NetworkRules.isKnownTunnelPrefix(iface) || "lo".equals(iface)) {
+                    continue;
+                }
+                if (ip.isEmpty() || ip.startsWith("fe80") || ip.contains(":")) {
+                    continue;
+                }
+                if (!ips.contains(ip)) {
+                    ips.add(ip);
+                }
             }
         }
-        CheckItem item = spec.withValue(tunnel || !"none".equals(proxy) ? "dirty" : "clean");
-        return live ? item : item.stale();
+        if (!"true".equalsIgnoreCase(data.get("payload_ipv6_disabled"))) {
+            String pfx = data.get("payload_ipv6_prefix");
+            if (pfx != null && !pfx.trim().isEmpty()) {
+                ips.add(pfx.trim() + "/64");
+            }
+        }
+        if (ips.isEmpty()) {
+            return "ipv4-only";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < ips.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(ips.get(i));
+        }
+        return sb.toString();
+    }
+
+    /** The target's own filtered interface/proxy view, not the control app's NIC table. */
+    static CheckItem networkView(CheckItem spec, java.util.Map<String, String> hook,
+                                 java.util.Map<String, String> data, Snapshot snapshot,
+                                 boolean live) {
+        String ifaces = hook.get("ifaces");
+        String proxy = hook.get("proxy");
+        if (ifaces != null && proxy != null) {
+            boolean tunnel = false;
+            for (String name : ifaces.split(",")) {
+                String n = name.trim().toLowerCase(Locale.ROOT);
+                if (n.startsWith("tun") || n.startsWith("ppp") || n.startsWith("wg")
+                        || n.startsWith("tap") || n.startsWith("utun")) {
+                    tunnel = true;
+                    break;
+                }
+            }
+            CheckItem item = spec.withValue(tunnel || !"none".equals(proxy) ? "dirty" : "clean");
+            return live ? item : item.stale();
+        }
+        if (data != null && "true".equalsIgnoreCase(data.get("payload_active"))) {
+            StringBuilder cleanNames = new StringBuilder();
+            if (snapshot != null && snapshot.network() != null) {
+                int count = 0;
+                for (String n : snapshot.network().interfaceNames()) {
+                    String low = n.toLowerCase(Locale.ROOT);
+                    if (NetworkRules.isKnownTunnelPrefix(low)
+                            || low.startsWith("dummy") || low.startsWith("rmnet_ipa")
+                            || "lo".equals(low)) {
+                        continue;
+                    }
+                    if (count > 0) cleanNames.append(',');
+                    cleanNames.append(n);
+                    count++;
+                    if (count >= 2) break;
+                }
+            }
+            String note = cleanNames.length() > 0 ? "ifaces:" + cleanNames : "payload-active";
+            return spec.withValue("clean").withNote(note);
+        }
+        return live ? spec.unreadable() : spec.stale();
     }
 
     private static String build(String model, String fingerprint) {

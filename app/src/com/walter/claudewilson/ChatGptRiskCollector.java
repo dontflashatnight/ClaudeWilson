@@ -79,7 +79,7 @@ final class ChatGptRiskCollector {
         String freshPayload = null;
         String statManifestRaw = null;
         String spoolRaw = null;
-        long spoolReqOffset = LedgerIngestor.spoolOffset(spec.id());
+        long spoolReqOffset = LedgerIngestor.spoolOffset(context, spec.id());
         if (privileged && ShellQuote.packageName(spec.packageName())) {
             String probeCmd = "echo \"LOC=$(cmd locale get-app-locales " + spec.packageName() + userOpt
                     + " 2>/dev/null | tr '\\n' ' ')\"; echo \"PID=$(pidof "
@@ -90,9 +90,11 @@ final class ChatGptRiskCollector {
                 String sf = com.walter.claudewilson.model.TelemetryRingCodec.spoolPath(spec.id());
                 probeCmd = probeCmd + "; printf '\\n@@SPOOL\\n'; "
                         + "if [ -f " + sf + " ]; then SZ=$(stat -c '%s' " + sf + " 2>/dev/null); "
-                        + "echo \"SZ=$SZ\"; [ -n \"$SZ\" ] && [ \"$SZ\" -gt " + spoolReqOffset
-                        + " ] && tail -c +" + (spoolReqOffset + 1L) + " " + sf
-                        + " 2>/dev/null | head -c 57344; else echo MISSING; fi";
+                        + "echo \"SZ=$SZ\"; if [ -n \"$SZ\" ] && [ \"$SZ\" -lt " + spoolReqOffset
+                        + " ]; then echo RESET=1; head -c 57344 " + sf + " 2>/dev/null; "
+                        + "elif [ -n \"$SZ\" ] && [ \"$SZ\" -gt " + spoolReqOffset
+                        + " ]; then tail -c +" + (spoolReqOffset + 1L) + " " + sf
+                        + " 2>/dev/null | head -c 57344; fi; printf '@@END\\n'; else echo MISSING; fi";
             }
             if (root && !fast) {
                 probeCmd = probeCmd + "; printf '\\n@@STAT\\n'; "
@@ -264,10 +266,79 @@ final class ChatGptRiskCollector {
             }
         }
         put(out, "firebase_fid", json(raw.get("firebase_fid"), "Fid"));
+        String revSf = com.walter.claudewilson.model.DiagnosticArchiveParser
+                .parseStorefrontCountry(raw.get("revenuecat_prefs"));
+        if (!revSf.isEmpty()) {
+            put(out, "revenuecat_storefront", revSf);
+        }
+        String bsAtt = raw.get("block_store_attempt");
+        if (bsAtt != null && !bsAtt.trim().isEmpty()) {
+            put(out, "block_store_attempt", "attempted");
+        }
         put(out, "country_hint", json(raw.get("country_hint"), "country_code_hint"));
         String payload = raw.get("payload");
         put(out, "payload_cc_hint", json(payload, "countryCodeHint"));
         put(out, "payload_locale", json(payload, "locale"));
+        if (payload != null && !payload.isEmpty()) {
+            put(out, "payload_active", "true");
+            boolean ipv6Disabled = payload.contains("\"ipv6Disabled\":true")
+                    || payload.contains("\"ipv6Disabled\": true");
+            String ipv6Pfx = json(payload, "ipv6Prefix");
+            String ipv6Mob = json(payload, "ipv6MobilePrefix");
+            String effV6 = (ipv6Pfx != null && !ipv6Pfx.isEmpty())
+                    ? ipv6Pfx : (ipv6Mob != null ? ipv6Mob : "");
+            put(out, "payload_ipv6_disabled", ipv6Disabled ? "true" : "false");
+            put(out, "payload_ipv6_prefix", ipv6Disabled ? "" : effV6);
+            boolean appVisStrict = payload.contains("\"appVisStrict\":true")
+                    || payload.contains("\"appVisStrict\": true");
+            put(out, "payload_appvis_strict", appVisStrict ? "true" : "false");
+            boolean locOn = payload.contains("\"location\":{\"enabled\":true")
+                    || payload.contains("\"location\": {\"enabled\": true");
+            put(out, "payload_loc_enabled", locOn ? "true" : "false");
+            String locCity = json(payload, "city");
+            put(out, "payload_loc_city", locCity != null ? locCity : "");
+            boolean devSpoof = payload.contains("\"deviceSpoofed\":true")
+                    || payload.contains("\"deviceSpoofed\": true");
+            boolean keepRealSim = payload.contains("\"keepRealSim\":true")
+                    || payload.contains("\"keepRealSim\": true");
+            put(out, "payload_device_spoofed", devSpoof ? "true" : "false");
+            String pModel = json(payload, "MODEL");
+            if (pModel != null && !pModel.isEmpty()) {
+                put(out, "payload_device_model", pModel);
+            }
+            String pIso = json(payload, "country");
+            String pLoc = json(payload, "locale");
+            boolean overseas = com.walter.claudewilson.model.PersonaSynth.isOverseasPersona(pIso, pLoc);
+            String pAid = json(payload, "androidId");
+            String wvPrefix = pAid != null && pAid.length() >= 8 ? pAid.substring(0, 8) : "seeded";
+            put(out, "target_widevine", "synth:L1/HDCP6 (" + wvPrefix + ")");
+            put(out, "target_wifi_caps", overseas
+                    ? (devSpoof ? "wapi=off caps=aligned(14)" : "wapi=off caps=host-native")
+                    : "wapi=passthrough");
+            put(out, "target_ime_usb", overseas
+                    ? "ime=overseas-allowlist usb=hidden"
+                    : "ime=passthrough usb=hidden");
+            String simMode = keepRealSim ? "real" : "synthetic";
+            put(out, "target_hw_ext", devSpoof
+                    ? ("model=" + (pModel != null ? pModel : "?")
+                            + " bl/sku/radio/vk/gl/webgl/cpu/soc/uname=aligned sim=" + simMode)
+                    : ("model=host-native uname/tcp-rtt=aligned sim=" + simMode));
+            boolean hasChromeComp = payload.contains("com.android.chrome");
+            put(out, "target_active_shields",
+                    "udp-grease=shield loopback=shield tcp-rtt=aligned cmd=neutralized"
+                            + (hasChromeComp ? " browser=chrome" : ""));
+        }
+        String ks = raw.get("keystore_module");
+        if (ks != null && !ks.trim().isEmpty()) {
+            String ksLine = ks.trim().replace('\n', ' ');
+            String kbCerts = raw.get("keybox_certs");
+            if (kbCerts != null && kbCerts.contains("BEGIN CERTIFICATE")) {
+                String kbState = com.walter.claudewilson.model.ClaudeChecklist
+                        .inspectKeyboxCerts(kbCerts, System.currentTimeMillis());
+                ksLine = ksLine + " kb_state=" + kbState;
+            }
+            put(out, "keystore_module", ksLine);
+        }
         put(out, "payload_tz", json(payload, "tz"));
         put(out, "payload_simop", json(payload, "simOperator"));
         put(out, "payload_simiso", json(payload, "simCountryIso"));
@@ -366,8 +437,13 @@ final class ChatGptRiskCollector {
                         + "[[:space:]]*\"[A-Za-z]{2}\"' \"$F\" | head -1; "
                         + "done | head -1");
         section(s, "firebase_fid",
-                "F=$(ls \"$P\"/files/PersistedInstallation.*.json 2>/dev/null | head -1); "
+                "F=$(ls \"$P\"/no_backup/PersistedInstallation.*.json \"$P\"/files/PersistedInstallation.*.json 2>/dev/null | head -1); "
                         + "[ -n \"$F\" ] && grep -a -o '\"Fid\":\"[^\"]*\"' \"$F\" | head -1");
+        section(s, "revenuecat_prefs",
+                "grep -a -o 'name=\"storefrontCacheKey\">[^<]*<' \"$P/shared_prefs/com_revenuecat_purchases_preferences.xml\" 2>/dev/null | head -1");
+        section(s, "block_store_attempt",
+                "F=\"$P/no_backup/last_logged_out_auth_block_store_attempt_v1\"; "
+                        + "[ -f \"$F\" ] && stat -c '%Y:%s' \"$F\" 2>/dev/null");
         section(s, "statsig",
                 "DB=$(ls \"$P\"/no_backup/statsig_event_queue_*.db 2>/dev/null | head -1); "
                         + "[ -n \"$DB\" ] && strings \"$DB\" | grep -a -E "
@@ -440,6 +516,8 @@ final class ChatGptRiskCollector {
         section(s, "payload",
                 "F=/data/local/tmp/claudewilson/" + id + ".json; "
                         + "[ -f \"$F\" ] && head -c 8192 \"$F\"");
+        section(s, "keystore_module", ClaudeRiskCollector.keystoreModuleProbeScript(pkg));
+        section(s, "keybox_certs", ClaudeRiskCollector.keyboxCertsProbeScript());
         return s.toString();
     }
 
@@ -515,16 +593,26 @@ final class ChatGptRiskCollector {
                     .append(pkg).append(";\n");
         }
         s.append("stat -c '%n|%Y:%s' ")
-                .append("\"$P/files/datastore/device_id.json\" ")
+                .append("\"$P/files/datastore/global_device_uuid.json\" ")
+                .append("\"$P/files/datastore/global_app_settings.json\" ")
                 .append("\"$P/shared_prefs/analytics-android-oai.xml\" ")
                 .append("\"$P/files/INSTALLATION\" ")
+                .append("\"$P\"/no_backup/PersistedInstallation.*.json ")
+                .append("\"$P\"/files/PersistedInstallation.*.json ")
+                .append("\"$P/shared_prefs/com_revenuecat_purchases_preferences.xml\" ")
+                .append("\"$P/no_backup/last_logged_out_auth_block_store_attempt_v1\" ")
                 .append("\"$P\"/no_backup/statsig_event_queue_*.db ")
                 .append("\"$P/databases/com.google.android.datatransport.events\" ")
                 .append("\"$P/databases/com.google.android.datatransport.events-wal\" ")
                 .append("\"$P/cache/cw-telemetry/events.jsonl\" ")
                 .append("\"$P\"/cache/sentry/*/.scope-cache/breadcrumbs.json ")
                 .append("\"$P\"/cache/sentry/*/.scope-cache/tags.json ")
+                .append("\"$P\"/cache/datadog-*/datastore_v0/rum/anonymous_id_key ")
+                .append("\"$P\"/cache/datadog-*/logs-v2/* ")
                 .append("\"$P\"/cache/datadog-*/last_view_event ")
+                .append("\"$P\"/files/sessions/*/*_accountstatus.json ")
+                .append("\"$P\"/files/sessions/*/*/*_models_response.json ")
+                .append("\"$P\"/files/datastore/com.statsig.androidsdk.prefs/ondiskvaluecache_user_*_unc ")
                 .append("\"$P/files/datastore/global_phone_country_codes.json\" ")
                 .append("\"$P/files/network/shared-cookies/global_cookie_storage.json\" ")
                 .append("\"$P/files/hookcheck.txt\" 2>/dev/null || true\n");

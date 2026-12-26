@@ -75,6 +75,9 @@ final class SelfCheck {
                 return;
             }
             String body = collect(context, target, config);
+            if (config.debugBodyguardProbe != null && !config.debugBodyguardProbe.isEmpty()) {
+                body = body + runActiveBodyguardProbe(context, config.debugBodyguardProbe);
+            }
             try {
                 write(new File(context.getFilesDir(), "hookcheck.txt"), body);
                 write(new File(context.getFilesDir(), "hookcheck." + processTag() + ".txt"),
@@ -170,6 +173,16 @@ final class SelfCheck {
         out.append("sensors=").append(SensorHooks.status).append('\n');
         out.append("sensor_events=").append(SensorHooks.events.get()).append('\n');
         out.append("webview=").append(WebViewHooks.status).append('\n');
+        out.append("gpu_gl=").append(value(() -> {
+            if (!HookContext.isModelSpoofed(config)
+                    && android.opengl.EGL14.eglGetCurrentContext()
+                            == android.opengl.EGL14.EGL_NO_CONTEXT) {
+                return "host-native(no-egl)";
+            }
+            String v = android.opengl.GLES20.glGetString(0x1F00);
+            String r = android.opengl.GLES20.glGetString(0x1F01);
+            return (v == null ? "null" : v) + "/" + (r == null ? "null" : r);
+        })).append('\n');
         out.append("simop=").append(value(() -> {
             TelephonyManager tm = (TelephonyManager) context.getSystemService(
                     Context.TELEPHONY_SERVICE);
@@ -250,6 +263,9 @@ final class SelfCheck {
             if (context.getResources().getConfiguration().getLocales().isEmpty()) return null;
             return context.getResources().getConfiguration().getLocales().get(0).toString();
         })).append('\n');
+        out.append("res_ui=").append(value(() ->
+                context.getResources().getString(android.R.string.ok)
+                        + "/" + context.getResources().getString(android.R.string.cancel))).append('\n');
         out.append("locale_list=").append(android.os.LocaleList.getDefault()).append('\n');
         out.append("tz=").append(TimeZone.getDefault().getID()).append('\n');
         out.append("ifaces=").append(value(() -> {
@@ -461,6 +477,63 @@ final class SelfCheck {
                     + ",appSetIpc=" + appSetIpc
                     + ",appSetSp=" + appSetSp;
         })).append('\n');
+        out.append("v1032=").append(value(() -> {
+            String initPkg = "na";
+            try {
+                android.content.pm.InstallSourceInfo isi = context.getPackageManager()
+                        .getInstallSourceInfo(context.getPackageName());
+                if (isi != null) initPkg = String.valueOf(isi.getInitiatingPackageName());
+            } catch (Throwable t) {
+                initPkg = "err:" + t.getClass().getSimpleName();
+            }
+            String appLoc = "na";
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    android.app.LocaleManager lm = context.getSystemService(android.app.LocaleManager.class);
+                    if (lm != null && lm.getApplicationLocales() != null) {
+                        appLoc = lm.getApplicationLocales().toLanguageTags();
+                    }
+                }
+            } catch (Throwable t) {
+                appLoc = "err:" + t.getClass().getSimpleName();
+            }
+            String lpDom = "na";
+            try {
+                ConnectivityManager cm = (ConnectivityManager) context.getSystemService(
+                        Context.CONNECTIVITY_SERVICE);
+                android.net.Network active = cm != null ? cm.getActiveNetwork() : null;
+                android.net.LinkProperties lp = (cm != null && active != null)
+                        ? cm.getLinkProperties(active) : null;
+                lpDom = lp == null ? "no-lp" : String.valueOf(lp.getDomains());
+            } catch (Throwable t) {
+                lpDom = "err:" + t.getClass().getSimpleName();
+            }
+            String envPath = "na";
+            try {
+                String p = Os.getenv("PATH");
+                boolean dirty = p != null && (p.toLowerCase(Locale.ROOT).contains("magisk")
+                        || p.toLowerCase(Locale.ROOT).contains("ksu")
+                        || p.toLowerCase(Locale.ROOT).contains("/su"));
+                envPath = dirty ? "dirty" : "clean";
+            } catch (Throwable t) {
+                envPath = "err:" + t.getClass().getSimpleName();
+            }
+            return "flashLocked=" + prop("ro.boot.flash.locked")
+                    + ",vbmeta=" + prop("ro.boot.vbmeta.device_state")
+                    + ",vboot=" + prop("ro.boot.verifiedbootstate")
+                    + ",codename=" + prop("ro.build.version.codename")
+                    + ",buildTime=" + Build.TIME
+                    + ",dateUtc=" + prop("ro.build.date.utc")
+                    + ",chipname=" + prop("ro.hardware.chipname")
+                    + ",socModel=" + prop("ro.soc.model")
+                    + ",changelist=" + prop("ro.build.changelist")
+                    + ",initPkg=" + initPkg
+                    + ",appLoc=" + appLoc
+                    + ",lpDom=" + lpDom
+                    + ",envPath=" + envPath
+                    + ",qClaude=" + pkgVisible(context, "com.anthropic.claude")
+                    + ",qChrome=" + pkgVisible(context, "com.android.chrome");
+        })).append('\n');
         out.append("native=").append(NativeHooks.isReady() ? 1 : 0).append('\n');
         return out.toString();
     }
@@ -483,6 +556,19 @@ final class SelfCheck {
             }
         }
         return count + "/" + SU_PATHS.length;
+    }
+
+    private static String pkgVisible(Context context, String pkg) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm == null) return "err";
+            pm.getPackageInfo(pkg, 0);
+            return "1";
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return "0";
+        } catch (Throwable t) {
+            return "err";
+        }
     }
 
     private static String suPackages(Context context) {
@@ -579,6 +665,124 @@ final class SelfCheck {
             return true;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /**
+     * Root-only active verification probe invoked exclusively when {@code debugSelfCheck=true}
+     * and {@code debugBodyguardProbe} is explicitly set in the test config. Exercises the real
+     * in-process Xposed/Vector Bodyguard hooks (GREASE QUIC UDP shield, loopback port-scan shield,
+     * allowed/blocked domains, props, settings, tripwire APIs, sensitive paths, exec) directly
+     * inside the live target process.
+     */
+    private static String runActiveBodyguardProbe(Context context, String spec) {
+        StringBuilder out = new StringBuilder();
+        HookEntry.debugProbeActive = true;
+        try {
+            if ("shields".equals(spec)) {
+                // 1. Real 1200B GREASE QUIC Initial UDP probe -> must throw SocketTimeoutException
+                String greaseRes = "unblocked";
+                Object ds = null;
+                try {
+                    Class<?> dsCls = Class.forName("java.net.DatagramSocket");
+                    Class<?> dpCls = Class.forName("java.net.DatagramPacket");
+                    Class<?> iaCls = Class.forName("java.net.InetAddress");
+                    ds = XposedHelpers.newInstance(dsCls);
+                    byte[] pkt = new byte[1200];
+                    pkt[0] = (byte) 0xC0;
+                    pkt[1] = 0x1A; pkt[2] = 0x2A; pkt[3] = 0x3A; pkt[4] = 0x4A;
+                    Object lo = XposedHelpers.callStaticMethod(iaCls, "getByName", "127.0.0.1");
+                    Object dp = XposedHelpers.newInstance(dpCls, pkt, Integer.valueOf(pkt.length),
+                            lo, Integer.valueOf(443));
+                    XposedHelpers.callMethod(ds, "send", dp);
+                    greaseRes = "sent_unblocked";
+                } catch (Throwable t) {
+                    Throwable cause = t.getCause() != null ? t.getCause() : t;
+                    greaseRes = "blocked:" + cause.getClass().getSimpleName();
+                } finally {
+                    if (ds != null) {
+                        try { XposedHelpers.callMethod(ds, "close"); } catch (Throwable ignored) {}
+                    }
+                }
+                out.append("probe_grease=").append(greaseRes).append('\n');
+
+                // 2. Real loopback port scan 127.0.0.1:7890 -> must throw ConnectException
+                String loopRes = "unblocked";
+                Object sock = null;
+                try {
+                    Class<?> sockCls = Class.forName("java.net.Socket");
+                    Class<?> isaCls = Class.forName("java.net.InetSocketAddress");
+                    sock = XposedHelpers.newInstance(sockCls);
+                    Object ep = XposedHelpers.newInstance(isaCls, "127.0.0.1", Integer.valueOf(7890));
+                    XposedHelpers.callMethod(sock, "connect", ep, Integer.valueOf(300));
+                    loopRes = "connected_unblocked";
+                } catch (Throwable t) {
+                    Throwable cause = t.getCause() != null ? t.getCause() : t;
+                    loopRes = "blocked:" + cause.getClass().getSimpleName();
+                } finally {
+                    if (sock != null) {
+                        try { XposedHelpers.callMethod(sock, "close"); } catch (Throwable ignored) {}
+                    }
+                }
+                out.append("probe_loopback=").append(loopRes).append('\n');
+
+                // 3. Real v1.0.32 newly added allowHosts through URL.openConnection (must NOT kill)
+                String[] allowedHosts = {
+                    "0.datadog.pool.ntp.org",
+                    "browser-intake-us5-datadoghq.com",
+                    "cloudflare-dns.com",
+                    "blob.core.windows.net",
+                    "recaptcha.net"
+                };
+                int okCount = 0;
+                try {
+                    Class<?> urlCls = Class.forName("java.net.URL");
+                    for (String h : allowedHosts) {
+                        try {
+                            Object u = XposedHelpers.newInstance(urlCls, "https://" + h + "/");
+                            XposedHelpers.callMethod(u, "openConnection");
+                            okCount++;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                out.append("probe_allowed_hosts=").append(okCount).append('/').append(allowedHosts.length).append('\n');
+                return out.toString();
+            }
+            if (spec.startsWith("kill:")) {
+                String target = spec.substring(5);
+                try {
+                    if (target.startsWith("host:")) {
+                        String host = target.substring(5);
+                        Class<?> urlCls = Class.forName("java.net.URL");
+                        Object u = XposedHelpers.newInstance(urlCls, "https://" + host + "/");
+                        XposedHelpers.callMethod(u, "openConnection");
+                    } else if (target.startsWith("prop:")) {
+                        Class<?> sp = Class.forName("android.os.SystemProperties");
+                        XposedHelpers.callStaticMethod(sp, "get", target.substring(5), "");
+                    } else if (target.startsWith("settings:")) {
+                        Settings.Secure.getString(context.getContentResolver(), target.substring(9));
+                    } else if ("api:getImei".equals(target)) {
+                        TelephonyManager tm = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
+                        if (tm != null) {
+                            XposedHelpers.callMethod(tm, "getImei");
+                        }
+                    } else if (target.startsWith("path:")) {
+                        new java.io.FileInputStream(target.substring(5)).close();
+                    } else if (target.startsWith("exec:")) {
+                        Runtime.getRuntime().exec(target.substring(5));
+                    }
+                    out.append("probe_kill_survived=").append(target).append('\n');
+                } catch (Throwable t) {
+                    Throwable cause = t.getCause() != null ? t.getCause() : t;
+                    out.append("probe_kill_threw=").append(target).append(':')
+                            .append(cause.getClass().getSimpleName()).append('\n');
+                }
+            }
+            return out.toString();
+        } finally {
+            HookEntry.debugProbeActive = false;
         }
     }
 

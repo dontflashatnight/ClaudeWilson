@@ -133,6 +133,25 @@ final class BleHooks {
                 }
             });
             Class<?> device = XposedHelpers.findClass("android.bluetooth.BluetoothDevice", loader);
+            final String fallbackMac = config.ble.isEmpty()
+                    ? "02:00:00:00:00:00" : config.ble.get(0).address;
+            XposedBridge.hookAllMethods(adapter, "getProfileProxy", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (active()) {
+                        param.setResult(Boolean.FALSE);
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(device, "getAddress", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!active()) return;
+                    Object res = param.getResult();
+                    if (res instanceof String && NAMES.containsKey(res)) {
+                        return;
+                    }
+                    param.setResult(fallbackMac);
+                }
+            });
             XC_MethodHook deviceNameHook = new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!active() || !(param.thisObject instanceof BluetoothDevice)) {
@@ -237,6 +256,8 @@ final class BleHooks {
     }
 
     private static final class ScanTask implements Runnable {
+        private static final com.walter.claudewilson.model.CryptoSignalNoise BLE_NOISE =
+                com.walter.claudewilson.model.CryptoSignalNoise.ephemeral();
         private final ScanCallback callback;
         private final List<BleProfile.Device> devices;
         private final Handler handler = new Handler(Looper.getMainLooper());
@@ -265,11 +286,13 @@ final class BleHooks {
                 for (BleProfile.Device device : devices) {
                     try {
                         BluetoothDevice remote = adapter.getRemoteDevice(device.address);
+                        long nowNanos = SystemClock.elapsedRealtimeNanos();
+                        int liveRssi = BLE_NOISE.dynamicBleRssi(device.address, device.rssi, nowNanos);
                         ScanResult result = new ScanResult(remote,
                                 ScanSettings.CALLBACK_TYPE_ALL_MATCHES,
                                 ScanSettings.SCAN_MODE_LOW_LATENCY,
-                                0, 0, device.txPower, device.rssi, 0, null,
-                                SystemClock.elapsedRealtimeNanos());
+                                0, 0, device.txPower, liveRssi, 0, null,
+                                nowNanos);
                         XposedHelpers.callMethod(callback, "onScanResult",
                                 ScanSettings.CALLBACK_TYPE_ALL_MATCHES, result);
                         scanServed.incrementAndGet();

@@ -432,6 +432,72 @@ final class RegionPersona {
         return all;
     }
 
+    /** Exports the saved region snapshot fields for {@code (user, iso)} for snapshot binding. */
+    static Map<String, String> exportFields(Context context, String user, String iso) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        if (context == null || iso == null || iso.trim().isEmpty()) {
+            return out;
+        }
+        synchronized (LOCK) {
+            Map<String, Snapshot> all = read(context);
+            Snapshot s = all.get(key(user, iso));
+            if (s == null) {
+                return out;
+            }
+            out.put("zone", s.zone == null ? "" : s.zone);
+            out.put("locale", s.locale == null ? "" : s.locale);
+            out.put("op", s.op == null ? "" : s.op);
+            out.put("carrier", s.carrier == null ? "" : s.carrier);
+            out.put("netOp", s.netOp == null ? "" : s.netOp);
+            out.put("netIso", s.netIso == null ? "" : s.netIso);
+            out.put("netName", s.netName == null ? "" : s.netName);
+            out.put("lat", String.valueOf(s.latitude));
+            out.put("lng", String.valueOf(s.longitude));
+            out.put("city", s.city == null ? "" : s.city);
+            out.put("csc", s.csc == null ? "" : s.csc);
+            return out;
+        }
+    }
+
+    /** Restores a saved region snapshot for {@code (user, iso)} from a snapshot identity record. */
+    static void restoreFields(Context context, String user, String iso, Map<String, String> fields) {
+        if (context == null || iso == null || iso.trim().isEmpty()
+                || fields == null || fields.isEmpty()) {
+            return;
+        }
+        double lat = 0d;
+        double lng = 0d;
+        try {
+            if (fields.containsKey("lat")) lat = Double.parseDouble(fields.get("lat"));
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (fields.containsKey("lng")) lng = Double.parseDouble(fields.get("lng"));
+        } catch (Throwable ignored) {
+        }
+        Snapshot restored = new Snapshot(
+                nonNull(fields.get("zone")),
+                nonNull(fields.get("locale")),
+                nonNull(fields.get("op")),
+                nonNull(fields.get("carrier")),
+                nonNull(fields.get("netOp")),
+                nonNull(fields.get("netIso")),
+                nonNull(fields.get("netName")),
+                lat, lng,
+                nonNull(fields.get("city")),
+                nonNull(fields.get("csc")));
+        synchronized (LOCK) {
+            Map<String, Snapshot> all = read(context);
+            all.put(key(user, iso), restored);
+            write(context, all);
+        }
+        flushPending();
+    }
+
+    private static String nonNull(String s) {
+        return s == null ? "" : s;
+    }
+
     /** Blocks briefly until queued async disk writes finish (called before zygote soft reboot). */
     static void flushPending() {
         try {

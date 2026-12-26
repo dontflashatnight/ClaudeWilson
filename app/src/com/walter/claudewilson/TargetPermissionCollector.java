@@ -36,7 +36,8 @@ final class TargetPermissionCollector {
     private static final String BT_CONNECT = "android.permission.BLUETOOTH_CONNECT";
     private static final String ACTIVITY = "android.permission.ACTIVITY_RECOGNITION";
     private static final String BODY_SENSORS = "android.permission.BODY_SENSORS";
-    private static final Pattern OP = Pattern.compile("([A-Z_]+_LOCATION):\\s*(\\w+)");
+    private static final Pattern UID_OP = Pattern.compile("Uid mode:\\s*([A-Z_]+_LOCATION):\\s*(\\w+)");
+    private static final Pattern OP = Pattern.compile("(?m)^\\s*([A-Z_]+_LOCATION):\\s*(\\w+)");
     private static final long FAST_CACHE_MS = 60000L;
     private static final java.util.concurrent.ConcurrentHashMap<String, CachedFacts> CACHE =
             new java.util.concurrent.ConcurrentHashMap<String, CachedFacts>();
@@ -44,11 +45,14 @@ final class TargetPermissionCollector {
     static final class CachedFacts {
         final PermissionFacts permissions;
         final LocationFacts location;
+        final String selinux;
         final long capturedAt;
 
-        CachedFacts(PermissionFacts permissions, LocationFacts location, long capturedAt) {
+        CachedFacts(PermissionFacts permissions, LocationFacts location,
+                    String selinux, long capturedAt) {
             this.permissions = permissions;
             this.location = location;
+            this.selinux = selinux == null ? "" : selinux;
             this.capturedAt = capturedAt;
         }
     }
@@ -68,22 +72,78 @@ final class TargetPermissionCollector {
                 && com.walter.claudewilson.model.ShellQuote.packageName(target.packageName())) {
             String pkg = target.packageName();
             appOpsDump = RootShell.run(
-                    "cmd appops get " + pkg + " FINE_LOCATION 2>/dev/null; "
-                    + "cmd appops get " + pkg + " COARSE_LOCATION 2>/dev/null; "
-                    + "cmd appops get " + pkg + " MOCK_LOCATION 2>/dev/null", 4096);
+                    "echo ===FINE===; cmd appops get " + pkg + " FINE_LOCATION 2>/dev/null; "
+                    + "echo ===COARSE===; cmd appops get " + pkg + " COARSE_LOCATION 2>/dev/null; "
+                    + "echo ===MOCK===; cmd appops get " + pkg + " MOCK_LOCATION 2>/dev/null; "
+                    + "echo ===SELINUX===; getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null",
+                    4096);
             if (appOpsDump == null || appOpsDump.startsWith("exc:")
                     || appOpsDump.startsWith("timeout:")) {
                 appOpsDump = "";
             }
         }
+        String selinux = parseSelinuxSection(appOpsDump);
         CachedFacts fresh = new CachedFacts(
                 permissionsWithDump(context, target, appOpsDump),
                 locationWithDump(context, target, appOpsDump),
+                selinux,
                 now);
         if (!key.isEmpty()) {
             CACHE.put(key, fresh);
         }
         return fresh;
+    }
+
+    static String sectionOf(String dump, String marker) {
+        if (dump == null || dump.isEmpty()) return "";
+        int start = dump.indexOf(marker);
+        if (start < 0) return "";
+        start += marker.length();
+        int next = dump.indexOf("===", start);
+        return (next < 0 ? dump.substring(start) : dump.substring(start, next)).trim();
+    }
+
+    static String parseSelinuxSection(String dump) {
+        String sec = sectionOf(dump, "===SELINUX===");
+        if (sec.isEmpty()) return "";
+        for (String line : sec.split("\\r?\\n")) {
+            String t = line.trim();
+            if (!t.isEmpty()) return t;
+        }
+        return "";
+    }
+
+    static String parseEffectiveOpMode(String section, String opName) {
+        if (section == null || section.isEmpty()) return "";
+        Matcher uidM = UID_OP.matcher(section);
+        while (uidM.find()) {
+            if (opName.equals(uidM.group(1))) {
+                return uidM.group(2);
+            }
+        }
+        Matcher pkgM = OP.matcher(section);
+        while (pkgM.find()) {
+            if (opName.equals(pkgM.group(1))) {
+                return pkgM.group(2);
+            }
+        }
+        return "";
+    }
+
+    static Boolean parseMockSection(String dump) {
+        if (dump == null || dump.isEmpty()) return null;
+        String sec = sectionOf(dump, "===MOCK===");
+        if (sec.isEmpty()) {
+            sec = dump;
+        }
+        String mode = parseEffectiveOpMode(sec, "MOCK_LOCATION");
+        if (!mode.isEmpty()) {
+            return Boolean.valueOf("allow".equalsIgnoreCase(mode));
+        }
+        if (sec.contains("No operations") || sec.contains("Default mode:")) {
+            return Boolean.FALSE;
+        }
+        return null;
     }
 
     PermissionFacts permissions(Context context, TargetSpec target) {
@@ -152,16 +212,19 @@ final class TargetPermissionCollector {
             }
             builder.put("health", healthDeclared, healthGranted);
             if (appOpsDump != null && !appOpsDump.isEmpty()) {
-                Matcher matcher = OP.matcher(appOpsDump);
-                while (matcher.find()) {
-                    String opName = matcher.group(1);
-                    if ("FINE_LOCATION".equals(opName)) {
-                        builder.appOp("location.fine", matcher.group(2));
-                        builder.source("package-manager+appops");
-                    } else if ("COARSE_LOCATION".equals(opName)) {
-                        builder.appOp("location.coarse", matcher.group(2));
-                        builder.source("package-manager+appops");
-                    }
+                String fineSec = sectionOf(appOpsDump, "===FINE===");
+                String coarseSec = sectionOf(appOpsDump, "===COARSE===");
+                String fineMode = parseEffectiveOpMode(
+                        fineSec.isEmpty() ? appOpsDump : fineSec, "FINE_LOCATION");
+                String coarseMode = parseEffectiveOpMode(
+                        coarseSec.isEmpty() ? appOpsDump : coarseSec, "COARSE_LOCATION");
+                if (!fineMode.isEmpty()) {
+                    builder.appOp("location.fine", fineMode);
+                    builder.source("package-manager+appops");
+                }
+                if (!coarseMode.isEmpty()) {
+                    builder.appOp("location.coarse", coarseMode);
+                    builder.source("package-manager+appops");
                 }
             }
             return builder.readable(true).build();
@@ -204,13 +267,11 @@ final class TargetPermissionCollector {
         } catch (Throwable ignored) {
         }
 
-        if (appOpsDump != null && !appOpsDump.isEmpty()) {
-            Matcher mock = Pattern.compile("MOCK_LOCATION:\\s*(\\w+)").matcher(appOpsDump);
-            if (mock.find()) {
-                builder.mock(!"ignore".equals(mock.group(1)));
-                readable = true;
-                builder.source("settings+appops");
-            }
+        Boolean mock = parseMockSection(appOpsDump);
+        if (mock != null) {
+            builder.mock(mock.booleanValue());
+            readable = true;
+            builder.source("settings+appops");
         }
         return builder.readable(readable).build();
     }

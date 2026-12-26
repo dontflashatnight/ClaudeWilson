@@ -166,17 +166,17 @@ public final class PersonaSynth {
             baseMonth = 1;
             span = 8; // 2024-01 .. 2024-08
         } else if (sdkInt == 35) {
-            baseYear = 2024;
-            baseMonth = 10;
-            span = 8; // 2024-10 .. 2025-05
+            baseYear = 2025;
+            baseMonth = 1;
+            span = 11; // 2025-01 .. 2025-11
         } else if (sdkInt == 36) {
             baseYear = 2025;
-            baseMonth = 6;
-            span = 11; // 2025-06 .. 2026-04
+            baseMonth = 10;
+            span = 14; // 2025-10 .. 2026-11
         } else {
             baseYear = 2026;
-            baseMonth = 6;
-            span = 6; // 2026-06 .. 2026-11
+            baseMonth = 7;
+            span = 6; // 2026-07 .. 2026-12
         }
         int total = (baseYear * 12 + (baseMonth - 1)) + random.nextInt(span);
         return new int[]{total / 12, (total % 12) + 1};
@@ -303,8 +303,32 @@ public final class PersonaSynth {
         String brd = board == null ? "" : board.trim().toLowerCase(Locale.ROOT);
 
         if ("google".equalsIgnoreCase(mfr)) {
+            if ("oriole".equals(dev)) {
+                return new String[]{"Google", "Tensor", "GB7N6"};
+            }
+            if ("raven".equals(dev)) {
+                return new String[]{"Google", "Tensor", "GLU0G"};
+            }
+            if ("bluejay".equals(dev)) {
+                return new String[]{"Google", "Tensor", "GX7AS"};
+            }
+            if ("panther".equals(dev)) {
+                return new String[]{"Google", "Tensor G2", "GVU6C"};
+            }
+            if ("cheetah".equals(dev)) {
+                return new String[]{"Google", "Tensor G2", "GE2AE"};
+            }
+            if ("tangorpro".equals(dev)) {
+                return new String[]{"Google", "Tensor G2", "GTU8P"};
+            }
+            if ("felix".equals(dev)) {
+                return new String[]{"Google", "Tensor G2", "G9FPL"};
+            }
             if ("lynx".equals(dev)) {
                 return new String[]{"Google", "Tensor G2", "GHL1X"};
+            }
+            if ("shiba".equals(dev)) {
+                return new String[]{"Google", "Tensor G3", "GKWS6"};
             }
             if ("husky".equals(dev)) {
                 return new String[]{"Google", "Tensor G3", "GC3VE"};
@@ -327,20 +351,75 @@ public final class PersonaSynth {
             if ("tegu".equals(dev)) {
                 return new String[]{"Google", "Tensor G4", "GXQ96"};
             }
+            if ("stallion".equals(dev)) {
+                return new String[]{"Google", "Tensor G4", "G4Q7L"};
+            }
+            if ("frankel".equals(dev)) {
+                return new String[]{"Google", "Tensor G5", "GLBW0"};
+            }
             if ("blazer".equals(dev)) {
                 return new String[]{"Google", "Tensor G5", "GEHN3"};
             }
+            if ("mustang".equals(dev)) {
+                return new String[]{"Google", "Tensor G5", "G45RY"};
+            }
+            if ("rango".equals(dev)) {
+                return new String[]{"Google", "Tensor G5", "GC46V"};
+            }
             return new String[]{"Google", "Tensor", mdl.isEmpty() ? dev : mdl};
+        }
+        if ("canoe".equals(brd) || "sm8850".equals(brd)) {
+            return new String[]{"QTI", "SM8850", mdl};
         }
         if ("sun".equals(brd)) {
             return new String[]{"QTI", "SM8750", mdl};
         }
+        if ("tuna".equals(brd)) {
+            return new String[]{"QTI", "SM8735", mdl};
+        }
+        if ("volcano".equals(brd)) {
+            return new String[]{"QTI", "SM7635", mdl};
+        }
         if ("kalama".equals(brd)) {
-            String soc = mdl.toUpperCase(Locale.ROOT).startsWith("SM-S918") ? "SM8550" : "SM8650";
-            return new String[]{"QTI", soc, mdl};
+            String upMdl = mdl.toUpperCase(Locale.ROOT);
+            boolean isGen2 = upMdl.startsWith("SM-S91")
+                    || upMdl.startsWith("SM-F731")
+                    || upMdl.startsWith("SM-F946")
+                    || upMdl.startsWith("SM-X818")
+                    || upMdl.startsWith("SM-X916")
+                    || "2210132G".equals(upMdl)
+                    || "2211133G".equals(upMdl)
+                    || "2304FPN6DG".equals(upMdl)
+                    || "CPH2449".equals(upMdl)
+                    || "ASUS_AI2302".equals(upMdl);
+            return new String[]{"QTI", isGen2 ? "SM8550" : "SM8650", mdl};
+        }
+        if ("s5e9965".equals(hw) || "erd9965".equals(brd) || "s5e9965".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 2600", mdl};
+        }
+        if ("s5e9955".equals(hw) || "erd9955".equals(brd) || "s5e9955".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 2500", mdl};
+        }
+        if ("s5e9945".equals(hw) || "erd9945".equals(hw) || "s5e9945".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 2400", mdl};
+        }
+        if ("s5e8855".equals(hw) || "erd8855".equals(brd) || "s5e8855".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 1580", mdl};
         }
         if ("s5e8845".equals(hw) || "erd8845".equals(brd)) {
             return new String[]{"Samsung", "Exynos 1480", mdl};
+        }
+        if ("s5e8835".equals(hw) || "erd8835".equals(hw) || "s5e8835".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 1380", mdl};
+        }
+        if ("universal8825".equals(hw) || "s5e8825".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 1280", mdl};
+        }
+        if ("universal9925".equals(hw) || "s5e9925".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 2200", mdl};
+        }
+        if ("universal2100_r".equals(hw) || "exynos2100".equals(brd)) {
+            return new String[]{"Samsung", "Exynos 2100", mdl};
         }
         if (hw.startsWith("mt")) {
             return new String[]{"Mediatek", hw.toUpperCase(Locale.ROOT), mdl};
@@ -982,5 +1061,334 @@ public final class PersonaSynth {
             return false;
         }
         return isDomesticOemDevice(hostManufacturer, hostBrand, hostModel, hostFingerprint);
+    }
+
+    /**
+     * Single Source of Truth GPU tuple for Vulkan ({@code libvulkan.so}), OpenGL ES
+     * ({@code libGLESv2.so} + {@code GLES10/GLES20}), and WebView WebGL
+     * ({@code UNMASKED_VENDOR_WEBGL}/{@code UNMASKED_RENDERER_WEBGL}).
+     */
+    public static final class VulkanGpu {
+        public final int vendorId;
+        public final int deviceId;
+        public final String deviceName;
+        public final String glVendor;
+        public final String glRenderer;
+
+        public VulkanGpu(int vendorId, int deviceId, String deviceName) {
+            this(vendorId, deviceId, deviceName, inferGlVendor(vendorId, deviceName), deviceName);
+        }
+
+        public VulkanGpu(int vendorId, int deviceId, String deviceName,
+                         String glVendor, String glRenderer) {
+            this.vendorId = vendorId;
+            this.deviceId = deviceId;
+            this.deviceName = deviceName;
+            this.glVendor = glVendor == null ? "" : glVendor;
+            this.glRenderer = glRenderer == null ? "" : glRenderer;
+        }
+
+        private static String inferGlVendor(int vendorId, String deviceName) {
+            if (vendorId == 0x5143) return "Qualcomm";
+            if (vendorId == 0x13B5) return "ARM";
+            if (vendorId == 0x144D) return "Samsung Electronics Co., Ltd.";
+            if (vendorId == 0x1010) return "Imagination Technologies";
+            String dn = deviceName == null ? "" : deviceName.toLowerCase(Locale.ROOT);
+            if (dn.contains("adreno")) return "Qualcomm";
+            if (dn.contains("mali") || dn.contains("immortalis")) return "ARM";
+            if (dn.contains("xclipse")) return "Samsung Electronics Co., Ltd.";
+            if (dn.contains("powervr")) return "Imagination Technologies";
+            return "Qualcomm";
+        }
+    }
+
+    /**
+     * Resolves a coherent GPU identity (Vulkan + OpenGL ES + WebGL) matching the spoofed device's
+     * SoC/model so native {@code libvulkan.so}, {@code libGLESv2.so}, Java {@code GLES20}, and
+     * WebView WebGL never contradict each other or {@code Build.SOC_MODEL}.
+     */
+    public static VulkanGpu vulkanGpuForModel(String brand, String model, String socModel) {
+        String soc = socModel == null ? "" : socModel.trim().toUpperCase(Locale.ROOT);
+        String br = brand == null ? "" : brand.trim().toLowerCase(Locale.ROOT);
+        String mdl = model == null ? "" : model.trim().toUpperCase(Locale.ROOT);
+        // Qualcomm Adreno (vendorID 0x5143)
+        if (soc.contains("SM8850") || mdl.startsWith("SM-S948")) {
+            return new VulkanGpu(0x5143, 0x44050a01, "Adreno (TM) 840", "Qualcomm", "Adreno (TM) 840");
+        }
+        if (soc.contains("SM8750") || mdl.startsWith("SM-S93")) {
+            return new VulkanGpu(0x5143, 0x43050a01, "Adreno (TM) 830", "Qualcomm", "Adreno (TM) 830");
+        }
+        if (soc.contains("SM8735")) {
+            return new VulkanGpu(0x5143, 0x43030a01, "Adreno (TM) 825", "Qualcomm", "Adreno (TM) 825");
+        }
+        if (soc.contains("SM7635")) {
+            return new VulkanGpu(0x5143, 0x43010401, "Adreno (TM) 810", "Qualcomm", "Adreno (TM) 810");
+        }
+        if (soc.contains("SM8650") || mdl.startsWith("SM-S92")) {
+            return new VulkanGpu(0x5143, 0x43050a01, "Adreno (TM) 750", "Qualcomm", "Adreno (TM) 750");
+        }
+        if (soc.contains("SM8550") || mdl.startsWith("SM-S91")) {
+            return new VulkanGpu(0x5143, 0x43050401, "Adreno (TM) 740", "Qualcomm", "Adreno (TM) 740");
+        }
+        if (soc.contains("SM8450") || soc.contains("SM8475")) {
+            return new VulkanGpu(0x5143, 0x07030001, "Adreno (TM) 730", "Qualcomm", "Adreno (TM) 730");
+        }
+        // Google Tensor / ARM Mali / PowerVR (Tensor G5)
+        if (br.contains("google") || mdl.startsWith("PIXEL")) {
+            if (soc.contains("TENSOR G5") || (mdl.contains("10") && !mdl.contains("10A"))) {
+                return new VulkanGpu(0x1010, 0x71020000, "PowerVR DXT-48-1536",
+                        "Imagination Technologies", "PowerVR DXT-48-1536");
+            }
+            if (mdl.contains("10A") || mdl.contains("9") || mdl.contains("8")
+                    || soc.contains("TENSOR G4") || soc.contains("TENSOR G3")) {
+                return new VulkanGpu(0x13B5, 0x10861010, "Mali-G715", "ARM", "Mali-G715");
+            }
+            return new VulkanGpu(0x13B5, 0x10820000, "Mali-G710", "ARM", "Mali-G710");
+        }
+        // Samsung Exynos Xclipse / AMD RDNA (vendorID 0x144D)
+        if (soc.contains("EXYNOS 2600") || soc.contains("S5E9965")) {
+            return new VulkanGpu(0x144D, 0x73C0, "Samsung Xclipse 960",
+                    "Samsung Electronics Co., Ltd.", "ANGLE (Samsung Xclipse 960) on Vulkan 1.4");
+        }
+        if (soc.contains("EXYNOS 2500") || soc.contains("S5E9955")) {
+            return new VulkanGpu(0x144D, 0x73B0, "Samsung Xclipse 950",
+                    "Samsung Electronics Co., Ltd.", "ANGLE (Samsung Xclipse 950) on Vulkan 1.3");
+        }
+        if (soc.contains("EXYNOS 1580") || soc.contains("S5E8855")) {
+            return new VulkanGpu(0x144D, 0x7360, "Samsung Xclipse 540",
+                    "Samsung Electronics Co., Ltd.", "ANGLE (Samsung Xclipse 540) on Vulkan 1.3");
+        }
+        if (soc.contains("EXYNOS 1480") || soc.contains("S5E8845")) {
+            return new VulkanGpu(0x144D, 0x7350, "Samsung Xclipse 530",
+                    "Samsung Electronics Co., Ltd.", "ANGLE (Samsung Xclipse 530) on Vulkan 1.3");
+        }
+        if (soc.contains("EXYNOS") || soc.contains("S5E")) {
+            return new VulkanGpu(0x144D, 0x73A0, "Samsung Xclipse 940",
+                    "Samsung Electronics Co., Ltd.", "ANGLE (Samsung Xclipse 940) on Vulkan 1.3");
+        }
+        // MediaTek Dimensity ARM Immortalis (vendorID 0x13B5)
+        if (soc.contains("MT6991") || soc.contains("MT6989")) {
+            return new VulkanGpu(0x13B5, 0x12881010, "Immortalis-G925 MC12",
+                    "ARM", "Immortalis-G925 MC12");
+        }
+        if (soc.contains("MT6985") || soc.contains("MT6983")) {
+            return new VulkanGpu(0x13B5, 0x10861010, "Immortalis-G715", "ARM", "Immortalis-G715");
+        }
+        if (soc.startsWith("SM")) {
+            return new VulkanGpu(0x5143, 0x43050a01, "Adreno (TM) 750", "Qualcomm", "Adreno (TM) 750");
+        }
+        return null;
+    }
+
+    /** Hardware/OS/attestation coherence verdict when evaluating a spoofed model against the host. */
+    public static final class ModelSpoofCoherence {
+        public final String hostSocFamily;
+        public final String candSocFamily;
+        public final boolean crossSoc;
+        public final boolean sdkInversion;
+        public final boolean keyboxDowngrade;
+
+        public ModelSpoofCoherence(String hostSocFamily, String candSocFamily,
+                                   boolean crossSoc, boolean sdkInversion,
+                                   boolean keyboxDowngrade) {
+            this.hostSocFamily = hostSocFamily;
+            this.candSocFamily = candSocFamily;
+            this.crossSoc = crossSoc;
+            this.sdkInversion = sdkInversion;
+            this.keyboxDowngrade = keyboxDowngrade;
+        }
+
+        public boolean hasRisk() {
+            return crossSoc || sdkInversion || keyboxDowngrade;
+        }
+    }
+
+    /** Classifies a device into its SoC architecture family for cross-SoC coherence checks. */
+    public static String socFamilyOf(String brand, String model, String socModel) {
+        String soc = socModel == null ? "" : socModel.trim().toUpperCase(Locale.ROOT);
+        String br = brand == null ? "" : brand.trim().toLowerCase(Locale.ROOT);
+        String mdl = model == null ? "" : model.trim().toUpperCase(Locale.ROOT);
+        if (soc.contains("TENSOR") || br.contains("google") || mdl.startsWith("PIXEL")) {
+            return "TENSOR";
+        }
+        if (soc.contains("EXYNOS") || soc.contains("S5E")) {
+            return "EXYNOS";
+        }
+        if (soc.contains("MT6") || soc.contains("MT8") || soc.contains("DIMENSITY")) {
+            return "MEDIATEK";
+        }
+        if (soc.startsWith("SM") || soc.startsWith("MSM") || soc.startsWith("SDM")
+                || soc.contains("QCOM") || soc.contains("SNAPDRAGON")
+                || mdl.startsWith("SM-S9") || mdl.startsWith("MI ")) {
+            return "QUALCOMM";
+        }
+        return "OTHER";
+    }
+
+    /** Evaluates cross-SoC, SDK-version inversion, and attestation keybox trust downgrade risks. */
+    public static ModelSpoofCoherence evaluateModelSpoofCoherence(
+            String hostBrand, String hostModel, String hostSoc, int hostSdkInt,
+            String candBrand, String candModel, String candSoc, String candRelease,
+            String keyboxDiagCode) {
+        String hFam = socFamilyOf(hostBrand, hostModel, hostSoc);
+        String cFam = socFamilyOf(candBrand, candModel, candSoc);
+        boolean crossSoc = !"OTHER".equals(hFam) && !"OTHER".equals(cFam) && !hFam.equals(cFam);
+        int hostAndroidVer = hostSdkInt >= 33 ? (hostSdkInt - 20)
+                : (hostSdkInt >= 31 ? 12 : (hostSdkInt == 30 ? 11 : 0));
+        int candVer = 0;
+        if (candRelease != null) {
+            String t = candRelease.trim();
+            int i = 0;
+            while (i < t.length() && Character.isDigit(t.charAt(i))) i++;
+            if (i > 0) {
+                try {
+                    candVer = Integer.parseInt(t.substring(0, i));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        boolean sdkInv = hostAndroidVer > 0 && candVer > 0 && candVer < hostAndroidVer;
+        boolean kbDown = KeyboxValidator.DIAG_KEYBOX_EXPIRED.equals(keyboxDiagCode)
+                || KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(keyboxDiagCode)
+                || KeyboxValidator.DIAG_KEYBOX_MISSING.equals(keyboxDiagCode)
+                || KeyboxValidator.DIAG_MODULE_MISSING.equals(keyboxDiagCode)
+                || KeyboxValidator.DIAG_DAEMON_STOPPED.equals(keyboxDiagCode);
+        return new ModelSpoofCoherence(hFam, cFam, crossSoc, sdkInv, kbDown);
+    }
+
+    /** Coherent sensor vendor/name profile matching the spoofed flagship SoC cohort. */
+    public static final class SensorHardwareProfile {
+        public final String vendor;
+        public final String accelName;
+        public final String gyroName;
+        public final String magName;
+        public final String lightName;
+        public final String proxName;
+        public final String pressureName;
+        public final String gravityName;
+        public final String rotVecName;
+
+        public SensorHardwareProfile(String vendor, String accelName, String gyroName,
+                                     String magName, String lightName, String proxName,
+                                     String pressureName, String gravityName, String rotVecName) {
+            this.vendor = vendor;
+            this.accelName = accelName;
+            this.gyroName = gyroName;
+            this.magName = magName;
+            this.lightName = lightName;
+            this.proxName = proxName;
+            this.pressureName = pressureName;
+            this.gravityName = gravityName;
+            this.rotVecName = rotVecName;
+        }
+    }
+
+    /** Resolves a SoC-consistent SensorHardwareProfile for SensorManager.getSensorList spoofing. */
+    public static SensorHardwareProfile sensorProfileForModel(String brand, String model, String socModel) {
+        String soc = socModel == null ? "" : socModel.trim().toUpperCase(Locale.ROOT);
+        String br = brand == null ? "" : brand.trim().toLowerCase(Locale.ROOT);
+        String mdl = model == null ? "" : model.trim().toUpperCase(Locale.ROOT);
+        if (br.contains("google") || mdl.startsWith("PIXEL") || soc.contains("TENSOR")) {
+            return new SensorHardwareProfile(
+                    "Google", "BMI323 Accelerometer", "BMI323 Gyroscope",
+                    "MMC56X3X Magnetometer", "TCS3701 Ambient Light",
+                    "TCS3701 Proximity", "ICP201XX Pressure",
+                    "Google Gravity", "Google Rotation Vector");
+        }
+        if (soc.contains("EXYNOS") || soc.contains("S5E")) {
+            return new SensorHardwareProfile(
+                    "Samsung", "LSM6DSO Accelerometer", "LSM6DSO Gyroscope",
+                    "AK09918C Magnetometer", "TCS3407 Ambient Light",
+                    "Earhover Proximity", "LPS22DF Barometer",
+                    "Samsung Gravity", "Samsung Rotation Vector");
+        }
+        if (soc.contains("MT69") || soc.contains("MT68") || soc.contains("DIMENSITY")) {
+            return new SensorHardwareProfile(
+                    "MTK", "BMI260 Accelerometer", "BMI260 Gyroscope",
+                    "AK09918 Magnetometer", "TCS3701 Light",
+                    "TCS3701 Proximity", "BMP380 Pressure",
+                    "MTK Gravity", "MTK Rotation Vector");
+        }
+        if (soc.startsWith("SM") || br.contains("samsung") || br.contains("oneplus")
+                || br.contains("sony") || br.contains("motorola") || br.contains("nothing")
+                || br.contains("asus") || br.contains("xiaomi")) {
+            return new SensorHardwareProfile(
+                    "QTI", "LSM6DSV Accelerometer", "LSM6DSV Gyroscope",
+                    "AK09918C Magnetometer", "TCS3720 Ambient Light",
+                    "TCS3720 Proximity", "LPS22DF Barometer",
+                    "Qualcomm Gravity", "Qualcomm Rotation Vector");
+        }
+        return null;
+    }
+
+    /**
+     * Resolves per-core {@code cpuinfo_max_freq} (kHz) aligned with the spoofed flagship SoC so
+     * {@code /sys/devices/system/cpu/cpuN/cpufreq/cpuinfo_max_freq} matches Build.SOC_MODEL.
+     */
+    public static int[] cpuMaxFreqsKhzForModel(String brand, String model, String socModel) {
+        String soc = socModel == null ? "" : socModel.trim().toUpperCase(Locale.ROOT);
+        String br = brand == null ? "" : brand.trim().toLowerCase(Locale.ROOT);
+        String mdl = model == null ? "" : model.trim().toUpperCase(Locale.ROOT);
+        if (soc.contains("SM8850") || mdl.startsWith("SM-S948")) {
+            return new int[]{3630000, 3630000, 3630000, 3630000, 3630000, 3630000, 4610000, 4610000};
+        }
+        if (soc.contains("SM8750") || mdl.startsWith("SM-S93")) {
+            return new int[]{3532800, 3532800, 3532800, 3532800, 3532800, 3532800, 4320000, 4320000};
+        }
+        if (soc.contains("SM8735")) {
+            return new int[]{2020000, 2020000, 2800000, 2800000, 3010000, 3010000, 3010000, 3210000};
+        }
+        if (soc.contains("SM7635")) {
+            return new int[]{1804800, 1804800, 1804800, 1804800, 2400000, 2400000, 2400000, 2500000};
+        }
+        if (soc.contains("SM8650") || mdl.startsWith("SM-S92")) {
+            return new int[]{2265600, 2265600, 2956800, 2956800, 3148800, 3148800, 3148800, 3302400};
+        }
+        if (soc.contains("SM8550") || mdl.startsWith("SM-S91")) {
+            return new int[]{2016000, 2016000, 2016000, 2803200, 2803200, 2803200, 2803200, 3187200};
+        }
+        if (br.contains("google") || mdl.startsWith("PIXEL") || soc.contains("TENSOR")) {
+            if (soc.contains("TENSOR G5") || (mdl.contains("10") && !mdl.contains("10A"))) {
+                return new int[]{2250000, 2250000, 2850000, 2850000, 2850000, 2850000, 2850000, 3780000};
+            }
+            return new int[]{1950000, 1950000, 1950000, 1950000, 2600000, 2600000, 2600000, 3100000};
+        }
+        if (soc.contains("EXYNOS") || soc.contains("S5E")) {
+            return new int[]{1958400, 1958400, 1958400, 1958400, 2592000, 2592000, 2900000, 3206400};
+        }
+        if (soc.contains("MT6991") || soc.contains("MT6989")) {
+            return new int[]{2000000, 2000000, 2000000, 2000000, 2850000, 2850000, 2850000, 3400000};
+        }
+        if (soc.startsWith("SM")) {
+            return new int[]{2265600, 2265600, 2956800, 2956800, 3148800, 3148800, 3148800, 3302400};
+        }
+        return null;
+    }
+
+    /**
+     * Derives a deterministic UTC build epoch (seconds) aligned to {@code SECURITY_PATCH}
+     * ({@code YYYY-MM-DD} minus 7 days at 04:12:00 UTC) so {@code Build.TIME} and
+     * {@code ro.build.date.utc} stay mathematically consistent under device model spoofing.
+     */
+    public static long syntheticBuildDateUtc(String securityPatch) {
+        if (securityPatch == null) return 0L;
+        String s = securityPatch.trim();
+        if (!s.matches("\\d{4}-\\d{2}-\\d{2}")) return 0L;
+        try {
+            int year = Integer.parseInt(s.substring(0, 4));
+            int month = Integer.parseInt(s.substring(5, 7));
+            int day = Integer.parseInt(s.substring(8, 10));
+            if (year < 2018 || year > 2035 || month < 1 || month > 12 || day < 1 || day > 31) {
+                return 0L;
+            }
+            java.util.Calendar cal = java.util.Calendar.getInstance(
+                    java.util.TimeZone.getTimeZone("UTC"), Locale.ROOT);
+            cal.clear();
+            cal.set(year, month - 1, day, 4, 12, 0);
+            cal.add(java.util.Calendar.DAY_OF_MONTH, -7);
+            return cal.getTimeInMillis() / 1000L;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 }

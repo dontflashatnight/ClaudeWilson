@@ -68,7 +68,9 @@ final class TargetViewPanel extends UiSection {
         void alignRegionByIso(String iso);
         void verifyAndUnlockBodyguard(Runnable onUnlocked,
                                       java.util.function.Consumer<String> onStillUnsafe);
-        void onTargetVersionChanged(boolean cleanReinstall);
+        void onTargetVersionChanged(boolean cleanReinstall, boolean identityRestored);
+        void importKeybox();
+        boolean isModelSpoofed();
     }
 
     private static final String TAB_BODYGUARD = "bodyguard";
@@ -88,6 +90,7 @@ final class TargetViewPanel extends UiSection {
     private static volatile String expandedHttpKey = null;
     private static volatile boolean ledgerRecordedOpen = false;
     private static volatile boolean ledgerHttpOpen = false;
+    private static volatile boolean ledgerStagingOpen = false;
     private static final int MAX_COLLAPSED_INCIDENTS = 3;
 
     private static volatile String diagDim = DiagnosticClassifier.DIM_STEALTH;
@@ -183,7 +186,7 @@ final class TargetViewPanel extends UiSection {
 
         // Live Bodyguard dot color (live lock/mode state only; never polluted by read-only history)
         String mode = BodyguardStore.mode(this, userId);
-        boolean locked = BodyguardStore.isLocked(this, target.id());
+        boolean locked = BodyguardStore.isLockedGroup(this, target);
         int bgDotColor = locked ? RED
                 : BodyguardPolicy.MODE_BLOCK_KILL.equals(mode) ? GREEN
                 : BodyguardPolicy.MODE_OBSERVE.equals(mode) ? AMBER : MUTE;
@@ -267,7 +270,7 @@ final class TargetViewPanel extends UiSection {
 
     private void renderBodyguard(LinearLayout host) {
         final String mode = BodyguardStore.mode(this, userId);
-        final boolean locked = BodyguardStore.isLocked(this, target.id());
+        final boolean locked = BodyguardStore.isLockedGroup(this, target);
         final BodyguardPolicy.TargetBaseline base =
                 BodyguardStore.baselineWithCustom(this, target.id());
         final List<BodyguardPolicy.SignalEntry> custom =
@@ -276,13 +279,19 @@ final class TargetViewPanel extends UiSection {
         for (BodyguardPolicy.SignalEntry ce : custom) {
             whitelistedKeys.add(ce.key);
         }
-        // Full read-only incident history (never hidden or deleted when lock state clears)
-        final List<LedgerDb.Incident> incidents =
-                LedgerDb.get(this).loadIncidents(target.id(), userId, false);
+        // Full read-only incident history across primary + companion targets (merged newest-first)
+        final List<LedgerDb.Incident> incidents = new ArrayList<LedgerDb.Incident>(
+                LedgerDb.get(this).loadIncidents(target.id(), userId, false));
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            incidents.addAll(LedgerDb.get(this).loadIncidents(comp.id(), userId, false));
+        }
+        if (incidents.size() > 1) {
+            java.util.Collections.sort(incidents, (a, b) -> Long.compare(b.occurredAt, a.occurredAt));
+        }
 
         // 1. Lock Banner (only when locked after a BLOCK_KILL incident)
         if (locked) {
-            final String lockReason = BodyguardStore.lockReason(this, target.id());
+            final String lockReason = BodyguardStore.lockReasonGroup(this, target);
             final boolean ipLock = IpGuardPolicy.isIpFlipSignal(lockReason);
 
             LinearLayout banner = new LinearLayout(this);
@@ -318,7 +327,7 @@ final class TargetViewPanel extends UiSection {
                 forceBtn.setOnClickListener(v -> {
                     unlockChecking = false;
                     unlockFailHint = "";
-                    BodyguardStore.setLocked(this, target.id(), false);
+                    BodyguardStore.setLockedGroup(this, target, false);
                     Toast.makeText(this, Lang.t("已手动解锁", "Unlocked manually"),
                             Toast.LENGTH_SHORT).show();
                     if (actions != null) actions.onBodyguardChanged();
@@ -360,7 +369,7 @@ final class TargetViewPanel extends UiSection {
                     return;
                 }
                 unlockFailHint = "";
-                BodyguardStore.setLocked(this, target.id(), false);
+                BodyguardStore.setLockedGroup(this, target, false);
                 Toast.makeText(this, Lang.t("已解锁目标启动", "Target unlocked"),
                         Toast.LENGTH_SHORT).show();
                 if (actions != null) actions.onBodyguardChanged();
@@ -429,7 +438,7 @@ final class TargetViewPanel extends UiSection {
             java.util.Map<String, java.util.List<LedgerDb.Incident>> grouped =
                     new java.util.LinkedHashMap<String, java.util.List<LedgerDb.Incident>>();
             for (LedgerDb.Incident inc : incidents) {
-                String gKey = inc.signalKey + "|" + inc.callerFrame + "|" + inc.actionTaken;
+                String gKey = inc.targetId + "|" + inc.signalKey + "|" + inc.callerFrame + "|" + inc.actionTaken;
                 java.util.List<LedgerDb.Incident> bucket = grouped.get(gKey);
                 if (bucket == null) {
                     bucket = new ArrayList<LedgerDb.Incident>();
@@ -504,8 +513,8 @@ final class TargetViewPanel extends UiSection {
         final boolean armed = !BodyguardPolicy.MODE_OFF.equals(mode);
         final String expIso = actions != null
                 ? IpGuardPolicy.normalizeIso(actions.activeRegionIso()) : "";
-        final boolean ipLocked = BodyguardStore.isLocked(this, target.id())
-                && IpGuardPolicy.isIpFlipSignal(BodyguardStore.lockReason(this, target.id()));
+        final boolean ipLocked = BodyguardStore.isLockedGroup(this, target)
+                && IpGuardPolicy.isIpFlipSignal(BodyguardStore.lockReasonGroup(this, target));
         final IpGuardPolicy.Config cfg = BodyguardStore.ipGuardConfig(this, userId);
 
         String stText;
@@ -522,6 +531,9 @@ final class TargetViewPanel extends UiSection {
         } else if (expIso.isEmpty()) {
             stText = Lang.t("原机态待机", "Native standby", "純正待機");
             dotColor = DIM; stColor = DIM; stFill = CARD; stStroke = STROKE;
+        } else if (isRestoreGracePending(expIso)) {
+            stText = Lang.t("待切 VPN -> " + expIso, "Switch VPN -> " + expIso, "VPN切替 -> " + expIso);
+            dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
         } else if (!RootShell.rootReady() || BodyguardPolicy.MODE_OBSERVE.equals(mode)) {
             stText = expIso + " · " + Lang.t("提醒", "Alert", "通知");
             dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
@@ -564,25 +576,70 @@ final class TargetViewPanel extends UiSection {
         return row;
     }
 
+    private boolean isRestoreGracePending(String expIso) {
+        if (target == null || expIso == null || expIso.isEmpty()) {
+            return false;
+        }
+        java.io.File f = new java.io.File(IpGuardPolicy.restoreGracePath(target.id()));
+        if (!f.isFile() || f.length() <= 0L || f.length() > 128L) {
+            return false;
+        }
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] buf = new byte[(int) f.length()];
+            int n = in.read(buf);
+            if (n <= 0) {
+                return false;
+            }
+            String raw = new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8);
+            return IpGuardPolicy.isRestoreGraceActive(raw, expIso, System.currentTimeMillis());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private View buildVersionGuardCard() {
         final com.walter.claudewilson.model.TargetVersionPolicy.LockState lock =
                 TargetVersionStore.readLockState(target);
         final List<com.walter.claudewilson.model.TargetVersionPolicy.SnapshotMeta> snaps =
                 TargetVersionStore.listSnapshots(target);
         final Targets.State ts = Targets.state(target);
-        if (ts != null && ts.installed && ts.versionCode > 0L) {
-            TargetVersionStore.ensureDefaultUpdateLock(this, target, () -> {
-                if (panelRoot != null) {
-                    panelRoot.post(() -> rebuild(false));
+        int compSnapCount = 0;
+        boolean compUnlockedOrDrift = false;
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            Targets.State cst = Targets.state(comp);
+            List<com.walter.claudewilson.model.TargetVersionPolicy.SnapshotMeta> csnaps =
+                    TargetVersionStore.listSnapshots(comp);
+            compSnapCount += csnaps.size();
+            if (cst != null && cst.installed && cst.versionCode > 0L) {
+                com.walter.claudewilson.model.TargetVersionPolicy.LockState clock =
+                        TargetVersionStore.readLockState(comp);
+                if (!clock.locked || (clock.versionCode > 0L && cst.versionCode != clock.versionCode)) {
+                    compUnlockedOrDrift = true;
                 }
-            });
-            TargetVersionStore.maybeAutoBackupNewVersion(this, target, () -> {
-                if (panelRoot != null) {
-                    panelRoot.post(() -> rebuild(false));
-                }
-            });
+            }
+        }
+        for (TargetSpec allSpec : com.walter.claudewilson.model.TargetRegistry.all()) {
+            Targets.State ast = Targets.state(allSpec);
+            if (ast != null && ast.installed && ast.versionCode > 0L) {
+                final boolean isCurrent = allSpec == target
+                        || com.walter.claudewilson.model.TargetRegistry.primaryOf(allSpec) == target;
+                TargetVersionStore.ensureDefaultUpdateLock(this, allSpec, isCurrent ? () -> {
+                    if (panelRoot != null) {
+                        panelRoot.post(() -> rebuild(false));
+                    }
+                } : null);
+                TargetVersionStore.maybeAutoBackupNewVersion(this, allSpec, isCurrent ? () -> {
+                    if (panelRoot != null) {
+                        panelRoot.post(() -> rebuild(false));
+                    }
+                } : null);
+            }
         }
 
+        String snapLabel = compSnapCount > 0
+                ? (snaps.size() + "+" + compSnapCount)
+                : String.valueOf(snaps.size());
+        int totalSnaps = snaps.size() + compSnapCount;
         String stText;
         int dotColor;
         int stColor;
@@ -596,15 +653,19 @@ final class TargetViewPanel extends UiSection {
                         : String.valueOf(lock.versionCode);
                 stText = Lang.t("已锁 " + lv + " · 偏移", "Locked " + lv + " · Drift", "固定ズレ");
                 dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
+            } else if (compUnlockedOrDrift) {
+                stText = Lang.t("主包已锁 · 伴随待锁", "Companion pending", "伴走未固定")
+                        + (totalSnaps == 0 ? "" : " · " + snapLabel + Lang.t(" 备份", " bk", " 保存"));
+                dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
             } else {
                 stText = Lang.t("禁止更新中", "Locked", "更新停止中")
-                        + (snaps.isEmpty() ? "" : " · " + snaps.size() + Lang.t(" 备份", " bk", " 保存"));
+                        + (totalSnaps == 0 ? "" : " · " + snapLabel + Lang.t(" 备份", " bk", " 保存"));
                 dotColor = GREEN; stColor = GREEN; stFill = 0x1634D399; stStroke = 0x5934D399;
             }
-        } else if (!snaps.isEmpty()) {
-            stText = Lang.t(snaps.size() + " 份完整备份",
-                    snaps.size() + " backup" + (snaps.size() > 1 ? "s" : ""),
-                    snaps.size() + " 件保存済");
+        } else if (totalSnaps > 0) {
+            stText = Lang.t(snapLabel + " 份完整备份",
+                    snapLabel + " backup" + (totalSnaps > 1 ? "s" : ""),
+                    snapLabel + " 件保存済");
             dotColor = CYAN; stColor = CYAN; stFill = 0x162EC4B6; stStroke = 0x592EC4B6;
         } else {
             stText = Lang.t("未备份 / 未锁", "Off", "切");
@@ -642,9 +703,9 @@ final class TargetViewPanel extends UiSection {
 
         bindPress(row);
         row.setOnClickListener(v -> VersionGuardSheet.show(this, target, Targets.state(target),
-                cleanReinstall -> {
+                (cleanReinstall, identityRestored) -> {
                     if (actions != null) {
-                        actions.onTargetVersionChanged(cleanReinstall);
+                        actions.onTargetVersionChanged(cleanReinstall, identityRestored);
                     }
                     rebuild(false);
                 }));
@@ -667,7 +728,7 @@ final class TargetViewPanel extends UiSection {
             if (!targetMode.equals(currentMode)) {
                 BodyguardStore.setMode(this, userId, targetMode);
                 if (!BodyguardPolicy.MODE_BLOCK_KILL.equals(targetMode)) {
-                    BodyguardStore.setLocked(this, target.id(), false);
+                    BodyguardStore.setLockedGroup(this, target, false);
                 }
                 if (actions != null) actions.onBodyguardChanged();
                 rebuild(false);
@@ -758,7 +819,12 @@ final class TargetViewPanel extends UiSection {
         bot.setOrientation(LinearLayout.HORIZONTAL);
         bot.setGravity(Gravity.CENTER_VERTICAL);
         bot.setPadding(0, dp(this, 6), 0, 0);
-        String meta = formatTime(inc.occurredAt)
+        String compTag = "";
+        if (inc.targetId != null && !inc.targetId.equals(target.id())) {
+            TargetSpec cs = com.walter.claudewilson.model.TargetRegistry.findById(inc.targetId);
+            compTag = "[" + (cs != null ? cs.displayName() : inc.targetId) + "] ";
+        }
+        String meta = compTag + formatTime(inc.occurredAt)
                 + (isIpFlip ? formatIpIncidentDetail(inc.signalKey)
                         : (inc.callerFrame.isEmpty() ? "" : " · " + inc.callerFrame))
                 + (count > 1 ? " ×" + count : "");
@@ -784,7 +850,7 @@ final class TargetViewPanel extends UiSection {
                         9.5f, CYAN, CARD, CYAN);
                 bindPress(alignBtn);
                 alignBtn.setOnClickListener(v -> {
-                    BodyguardStore.setLocked(this, target.id(), false);
+                    BodyguardStore.setLockedGroup(this, target, false);
                     if (actions != null) {
                         actions.onBodyguardChanged();
                         actions.alignRegionByIso(driftIso);
@@ -822,10 +888,10 @@ final class TargetViewPanel extends UiSection {
                     9.5f, FG, CARD, STROKE);
             bindPress(allowBtn);
             allowBtn.setOnClickListener(v -> {
-                BodyguardStore.addWhitelist(this, target.id(), inc.gateType, inc.signalKey);
-                if (BodyguardStore.isLocked(this, target.id())
-                        && inc.signalKey.equals(BodyguardStore.lockReason(this, target.id()))) {
-                    BodyguardStore.setLocked(this, target.id(), false);
+                BodyguardStore.addWhitelistGroup(this, target, inc.gateType, inc.signalKey);
+                if (BodyguardStore.isLockedGroup(this, target)
+                        && inc.signalKey.equals(BodyguardStore.lockReasonGroup(this, target))) {
+                    BodyguardStore.setLockedGroup(this, target, false);
                 }
                 if (actions != null) actions.onBodyguardChanged();
                 Toast.makeText(this, Lang.t("已加白 · 可在基线中撤销", "Whitelisted"),
@@ -1016,7 +1082,7 @@ final class TargetViewPanel extends UiSection {
                 TextView rm = pillText(Lang.t("移除", "Revoke", "削除"), 9, RED, CARD, RED);
                 bindPress(rm);
                 rm.setOnClickListener(v -> {
-                    BodyguardStore.removeWhitelist(this, target.id(), s.key);
+                    BodyguardStore.removeWhitelistGroup(this, target, s.key);
                     expandedSignal = null;
                     if (actions != null) actions.onBodyguardChanged();
                     Toast.makeText(this, Lang.t("已移除加白", "Removed"), Toast.LENGTH_SHORT).show();
@@ -1086,8 +1152,8 @@ final class TargetViewPanel extends UiSection {
 
             if (isIpGate) {
                 String expIso = actions != null ? IpGuardPolicy.normalizeIso(actions.activeRegionIso()) : "";
-                boolean ipLocked = BodyguardStore.isLocked(this, target.id())
-                        && IpGuardPolicy.isIpFlipSignal(BodyguardStore.lockReason(this, target.id()));
+                boolean ipLocked = BodyguardStore.isLockedGroup(this, target)
+                        && IpGuardPolicy.isIpFlipSignal(BodyguardStore.lockReasonGroup(this, target));
                 IpGuardPolicy.Config cfg = BodyguardStore.ipGuardConfig(this, userId);
                 String stText;
                 int stColor;
@@ -1099,6 +1165,9 @@ final class TargetViewPanel extends UiSection {
                 } else if (ipLocked) {
                     stText = Lang.t("已拦住", "Blocked", "遮断");
                     stColor = 0xFFFCA5A5; stFill = 0x22E55353; stStroke = RED;
+                } else if (!expIso.isEmpty() && isRestoreGracePending(expIso)) {
+                    stText = Lang.t("待切 VPN -> " + expIso, "Switch VPN -> " + expIso, "VPN切替 -> " + expIso);
+                    stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
                 } else if (!RootShell.rootReady() || BodyguardPolicy.MODE_OBSERVE.equals(mode)) {
                     stText = (expIso.isEmpty() ? "" : expIso + " · ") + Lang.t("提醒", "Alert", "通知");
                     stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
@@ -1251,6 +1320,8 @@ final class TargetViewPanel extends UiSection {
                 LedgerIngestor.buildReport(this, target.id(), userId);
         final List<DiagnosticArchiveParser.HttpEvent> httpEvents =
                 LedgerIngestor.loadHttpEvents(this, target.id(), userId, 30);
+        final List<DiagnosticArchiveParser.DimSignal> diagSignals =
+                LedgerIngestor.loadLatestDiagSignals(this, target.id(), userId);
 
         int leaks = report.leakCount + report.taintedCount;
         int heroColor = leaks > 0 ? RED
@@ -1302,12 +1373,12 @@ final class TargetViewPanel extends UiSection {
         elp.leftMargin = dp(this, 6);
         exportBtn.setLayoutParams(elp);
         bindPress(exportBtn);
-        exportBtn.setOnClickListener(v -> exportLedgerMarkdown(report, httpEvents));
+        exportBtn.setOnClickListener(v -> exportLedgerMarkdown(report, httpEvents, diagSignals));
         hero.addView(exportBtn);
 
         host.addView(hero);
 
-        if (report.rows.isEmpty() && httpEvents.isEmpty()) {
+        if (report.rows.isEmpty() && httpEvents.isEmpty() && diagSignals.isEmpty()) {
             host.addView(cardDivider(2, 9));
             TextView tv = txt(Lang.t("暂无上传观测", "No upload observations yet", "観測履歴なし"),
                     10, MUTE);
@@ -1415,6 +1486,43 @@ final class TargetViewPanel extends UiSection {
             if (ledgerHttpOpen) {
                 for (DiagnosticArchiveParser.HttpEvent e : httpEvents) {
                     host.addView(httpEventRowView(e));
+                }
+            }
+        }
+
+        // 4b. Collapsible Target Staging Diagnostics Archive (5-dim + v1.0.32 new staging files)
+        if (!diagSignals.isEmpty()) {
+            LinearLayout stToggle = new LinearLayout(this);
+            stToggle.setOrientation(LinearLayout.HORIZONTAL);
+            stToggle.setGravity(Gravity.CENTER_VERTICAL);
+            stToggle.setPadding(dp(this, 11), dp(this, 9), dp(this, 11), dp(this, 9));
+            stToggle.setBackground(roundBox(ledgerStagingOpen ? 0xFF19282C : CARD2,
+                    ledgerStagingOpen ? CYAN : STROKE, 12));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+            slp.topMargin = dp(this, 6);
+            slp.bottomMargin = ledgerStagingOpen ? dp(this, 6) : 0;
+            stToggle.setLayoutParams(slp);
+
+            TextView sLbl = txt(Lang.t("暂存观测", "Staging signals", "一時キャッシュ観測")
+                    + " (" + diagSignals.size() + ")", 10.5f, CYAN);
+            sLbl.setTypeface(Typeface.DEFAULT_BOLD);
+            sLbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            stToggle.addView(sLbl);
+
+            TextView sPill = pillText(Lang.t("只读归档", "Archive", "読専"), 9, DIM, CARD2, STROKE);
+            sPill.setTypeface(Typeface.MONOSPACE);
+            stToggle.addView(sPill);
+
+            bindPress(stToggle);
+            stToggle.setOnClickListener(v -> {
+                ledgerStagingOpen = !ledgerStagingOpen;
+                rebuild(false);
+            });
+            host.addView(stToggle);
+
+            if (ledgerStagingOpen) {
+                for (DiagnosticArchiveParser.DimSignal s : diagSignals) {
+                    host.addView(stagingSignalRowView(s));
                 }
             }
         }
@@ -1690,8 +1798,85 @@ final class TargetViewPanel extends UiSection {
         return box;
     }
 
+    private View stagingSignalRowView(DiagnosticArchiveParser.DimSignal s) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(this, 10), dp(this, 8), dp(this, 10), dp(this, 8));
+        box.setBackground(roundBox(CARD2, STROKE, 11));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(this, 5);
+        box.setLayoutParams(lp);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView cat = pillText(stagingCategoryLabel(s.category), 8.5f, CYAN, 0x162EC4B6, 0x552EC4B6);
+        cat.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.rightMargin = dp(this, 6);
+        cat.setLayoutParams(clp);
+        top.addView(cat);
+
+        TextView kTv = txt(stagingSignalLabel(s.signalKey), 10, FG);
+        kTv.setTypeface(Typeface.DEFAULT_BOLD);
+        kTv.setSingleLine(true);
+        kTv.setEllipsize(TextUtils.TruncateAt.END);
+        kTv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(kTv);
+
+        TextView vTv = txt(s.signalValue, 9.5f, FG);
+        vTv.setTypeface(Typeface.MONOSPACE);
+        vTv.setSingleLine(true);
+        vTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+        vlp.leftMargin = dp(this, 6);
+        vTv.setLayoutParams(vlp);
+        top.addView(vTv);
+        box.addView(top);
+
+        String sub = s.sourceFile + (s.seenCount > 1 ? " · ×" + s.seenCount : "");
+        TextView subTv = txt(sub, 8.5f, MUTE);
+        subTv.setTypeface(Typeface.MONOSPACE);
+        subTv.setPadding(0, dp(this, 3), 0, 0);
+        box.addView(subTv);
+        return box;
+    }
+
+    private static String stagingCategoryLabel(String cat) {
+        if (DiagnosticArchiveParser.CAT_NETWORK.equals(cat)) return Lang.t("网络", "NET", "通信");
+        if (DiagnosticArchiveParser.CAT_RUNTIME.equals(cat)) return Lang.t("运行", "RUN", "実行");
+        if (DiagnosticArchiveParser.CAT_DATADOG.equals(cat)) return "DD";
+        if (DiagnosticArchiveParser.CAT_RESPONSE.equals(cat)) return Lang.t("缓存", "CACHE", "キャッシュ");
+        if (DiagnosticArchiveParser.CAT_CRASH.equals(cat)) return Lang.t("退出", "EXIT", "終了");
+        return cat == null ? "—" : cat.toUpperCase(Locale.ROOT);
+    }
+
+    private static String stagingSignalLabel(String key) {
+        if (key == null) return "";
+        switch (key) {
+            case "revenuecat_storefront": return Lang.t("RevenueCat 商店国别", "RevenueCat storefront", "RC ストア国");
+            case "block_store_attempt": return Lang.t("Block Store 回溯尝试", "Block Store attempt", "Block Store 試行");
+            case "process_exit_census": return Lang.t("进程退出统计", "Exit census", "プロセス終了統計");
+            case "datadog_rum_switch": return Lang.t("Datadog RUM 开关", "Datadog RUM switch", "DD RUM 切替");
+            case "companion_duet_state": return Lang.t("伴随 Duet 状态", "Companion Duet", "伴走 Duet 状態");
+            case "bootstrap_features": return Lang.t("Bootstrap 特性开关", "Bootstrap flags", "Bootstrap 機能");
+            case "models_cached": return Lang.t("模型列表缓存", "Cached models", "モデルキャッシュ");
+            case "account_plan_cache": return Lang.t("账号套餐缓存", "Plan cache", "プランキャッシュ");
+            case "account_country_cache": return Lang.t("账号国别缓存", "Country cache", "国キャッシュ");
+            case "statsig_cache_kb": return Lang.t("Statsig 缓存大小", "Statsig cache", "Statsig 容量");
+            case "cf_edge_pop": return Lang.t("CF 边缘节点", "CF edge POP", "CF エッジ");
+            case "tls_diverted": return Lang.t("TLS 分流标记", "TLS diverted", "TLS 分岐");
+            case "vpn_active": return Lang.t("VPN 活跃标记", "VPN active", "VPN 有効");
+            case "datadog_locale": return Lang.t("Datadog 语言", "Datadog locale", "DD 言語");
+            case "pending_envelopes": return Lang.t("待发崩溃信封", "Pending envelopes", "未送信エラー");
+            default: return key;
+        }
+    }
+
     private void exportLedgerMarkdown(PersonaMatchEngine.MatchReport report,
-                                      List<DiagnosticArchiveParser.HttpEvent> httpEvents) {
+                                      List<DiagnosticArchiveParser.HttpEvent> httpEvents,
+                                      List<DiagnosticArchiveParser.DimSignal> diagSignals) {
         try {
             File baseDir = getExternalFilesDir(null);
             if (baseDir == null) {
@@ -1707,8 +1892,7 @@ final class TargetViewPanel extends UiSection {
             File out = new File(dir, target.id() + "-u" + userId + "-" + stamp + ".md");
             StringBuilder mdBuf = new StringBuilder(
                     PersonaMatchEngine.exportObjectiveMarkdown(report, target.id(), userId, true));
-            DiagnosticArchiveParser.appendMarkdown(mdBuf, httpEvents,
-                    java.util.Collections.<DiagnosticArchiveParser.DimSignal>emptyList());
+            DiagnosticArchiveParser.appendMarkdown(mdBuf, httpEvents, diagSignals);
             String md = mdBuf.toString();
             try (FileOutputStream fos = new FileOutputStream(out)) {
                 fos.write(md.getBytes(StandardCharsets.UTF_8));
@@ -1919,12 +2103,40 @@ final class TargetViewPanel extends UiSection {
             return btn;
         }
         if (DiagnosticClassifier.DIM_IDENTITY.equals(dimId) && target.localIdentityWrites()) {
-            TextView btn = pillText(Lang.t("重置身份链", "Reset IDs", "ID再生成"),
+            TextView btn = pillText(Lang.t("去数据清理", "Data cleanup", "データ整理へ"),
                     9.5f, CYAN, CARD2, CYAN);
             btn.setTypeface(Typeface.DEFAULT_BOLD);
             bindPress(btn);
             btn.setOnClickListener(v -> actions.resetLocalIdentity());
             return btn;
+        }
+        if (DiagnosticClassifier.DIM_INTEGRITY.equals(dimId)
+                && target != null && target.hooksEnabled()) {
+            String rawKm = currentKeystoreRaw();
+            boolean canImport = KeyboxSheets.hasModule(rawKm);
+            LinearLayout pair = new LinearLayout(this);
+            pair.setOrientation(LinearLayout.HORIZONTAL);
+            pair.setGravity(Gravity.CENTER_VERTICAL);
+            if (canImport) {
+                TextView impBtn = pillText(Lang.t("导入 Key", "Import Key", "鍵導入"),
+                        9.5f, CYAN, CARD2, CYAN);
+                impBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                bindPress(impBtn);
+                impBtn.setOnClickListener(v -> actions.importKeybox());
+                pair.addView(impBtn);
+            }
+            TextView guideBtn = pillText(
+                    canImport ? Lang.t("指引", "Guide", "案内") : Lang.t("配置指引", "Setup", "案内"),
+                    9.5f, canImport ? FG : CYAN, CARD2, canImport ? STROKE : CYAN);
+            if (canImport) {
+                LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+                glp.leftMargin = dp(this, 6);
+                guideBtn.setLayoutParams(glp);
+            }
+            bindPress(guideBtn);
+            guideBtn.setOnClickListener(v -> openKeyboxSheet());
+            pair.addView(guideBtn);
+            return pair;
         }
         if (DiagnosticClassifier.DIM_ACCOUNT.equals(dimId) && "chatgpt".equals(target.id())) {
             TextView btn = pillText(Lang.t("编辑 hint", "Edit hint", "国コード"),
@@ -1962,7 +2174,7 @@ final class TargetViewPanel extends UiSection {
         kTv.setLayoutParams(klp);
         top.addView(kTv);
 
-        String valText = formatDiagValue(item, e.isIdentity, revealed);
+        String valText = formatDiagValue(e, revealed);
         TextView vTv = txt(valText, 9.5f, item.isRead() ? stColor : MUTE);
         vTv.setTypeface(Typeface.MONOSPACE);
         vTv.setSingleLine(true);
@@ -2016,9 +2228,42 @@ final class TargetViewPanel extends UiSection {
             bot.addView(editTag);
             bindPress(row);
             row.setOnClickListener(v -> promptCountryHintEdit());
+        } else if ("integrity.keystore_module".equals(item.id()) && actions != null) {
+            TextView kbTag = txt(Lang.t("导入 Key / 指引", "Import / Guide", "導入・案内"), 8.5f, CYAN);
+            kbTag.setTypeface(Typeface.DEFAULT_BOLD);
+            bot.addView(kbTag);
+            bindPress(row);
+            row.setOnClickListener(v -> openKeyboxSheet());
         }
         row.addView(bot);
+        if ("integrity.keystore_module".equals(item.id())) {
+            String rawVal = item.isRead() ? item.value() : "";
+            boolean sp = isCurrentModelSpoofed();
+            TextView adv = txt(KeyboxSheets.inlineAdvice(rawVal, sp), 9.2f,
+                    KeyboxSheets.statusColor(rawVal, sp));
+            adv.setPadding(0, dp(this, 3), 0, 0);
+            row.addView(adv);
+        }
         return row;
+    }
+
+    private String currentKeystoreRaw() {
+        if (currentModel == null) return "";
+        for (CheckItem ci : currentModel.items()) {
+            if ("integrity.keystore_module".equals(ci.id()) && ci.isRead()) {
+                return ci.value();
+            }
+        }
+        return "";
+    }
+
+    private boolean isCurrentModelSpoofed() {
+        return actions != null && actions.isModelSpoofed();
+    }
+
+    private void openKeyboxSheet() {
+        KeyboxSheets.show(this, currentKeystoreRaw(), isCurrentModelSpoofed(),
+                actions != null ? actions::importKeybox : null);
     }
 
     private void promptCountryHintEdit() {
@@ -2134,29 +2379,351 @@ final class TargetViewPanel extends UiSection {
         return "";
     }
 
-    private static String formatDiagValue(CheckItem item, boolean isIdentity, boolean revealed) {
+    private static String formatDiagValue(DiagnosticClassifier.Entry e, boolean revealed) {
+        CheckItem item = e.item;
+        String id = item.id();
         if (!item.isRead()) {
             if (item.coverage() == CheckItem.Coverage.SERVER_ONLY) {
-                return Lang.t("服务端", "server", "サーバ");
+                return Lang.t("服务端裁决", "Server-side", "サーバ判定");
             }
-            if (item.id().startsWith("target.su.") || "location.last_request".equals(item.id())
-                    || item.id().startsWith("target.network_")
-                    || "target.ipv6_spoof".equals(item.id())) {
-                return Lang.t("0痕迹静默", "zero-trace", "静黙");
+            if (id.startsWith("target.su") || "location.last_request".equals(id)
+                    || id.startsWith("target.network_")
+                    || "target.ipv6_spoof".equals(id)) {
+                return Lang.t("未部署人设", "No persona", "未適用");
+            }
+            if ("account.trusted_device".equals(id)) {
+                return Lang.t("未生成", "Not created", "未生成");
+            }
+            if (item.coverage() == CheckItem.Coverage.NO_RECORD) {
+                return Lang.t("无记录", "No record", "記録なし");
             }
             return "—";
         }
         String raw = item.value();
-        if (raw == null || raw.isEmpty() || "not-local".equals(raw)) {
+        if (raw == null || raw.isEmpty()) {
             return "—";
         }
-        if (Privacy.hidden() && Privacy.sensitiveId(item.id())) {
+        if ("not-local".equals(raw)) {
+            if ("integrity.play_token".equals(id) || "integrity.verdict".equals(id)) {
+                if (DiagnosticClassifier.ST_OK.equals(e.status)) {
+                    return Lang.t("TEE/T2 已覆盖 · 服务端签发", "TEE/T2 covered · server", "TEE/T2対応");
+                }
+                if (DiagnosticClassifier.ST_RISK.equals(e.status)) {
+                    return Lang.t("证书失效 · 无法过完整性", "Invalid cert · fails PI", "証明書無効");
+                }
+            }
+            return Lang.t("服务端裁决", "Server-side", "サーバ判定");
+        }
+        if (Privacy.hidden() && Privacy.sensitiveId(id)) {
             return Privacy.STARS;
         }
-        if (isIdentity && !revealed) {
-            return PersonaMatchEngine.maskIdentity(raw);
+        if (e.isIdentity) {
+            return revealed ? raw : PersonaMatchEngine.maskIdentity(raw);
+        }
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        if ("integrity.play_store".equals(id)) {
+            return "present".equals(low)
+                    ? Lang.t("Play 商店已安装", "Installed", "導入済")
+                    : Lang.t("未安装", "Missing", "未導入");
+        }
+        if ("integrity.gms".equals(id)) {
+            return "present".equals(low)
+                    ? Lang.t("GMS 已就绪", "Ready", "稼働中")
+                    : Lang.t("未安装", "Missing", "未導入");
+        }
+        if ("integrity.strongbox".equals(id)) {
+            return "available".equals(low)
+                    ? Lang.t("芯片就绪", "Supported", "対応済")
+                    : Lang.t("无独立芯片", "No hardware", "非搭載");
+        }
+        if ("integrity.tls".equals(id)) {
+            return "exposed".equals(low)
+                    ? Lang.t("含泄露根证书", "Exposed CA", "漏洩CAあり")
+                    : Lang.t("可信无泄露", "Clean", "正常");
+        }
+        if ("integrity.selinux".equals(id)) {
+            if (low.contains("enforcing") || "1".equals(low)) {
+                return Lang.t("强制保护", "Enforcing", "強制");
+            }
+            if (low.contains("permissive") || "0".equals(low)) {
+                return Lang.t("宽松模式", "Permissive", "許容");
+            }
+            return raw;
+        }
+        if ("integrity.installer".equals(id)) {
+            return "com.android.vending".equals(low)
+                    ? Lang.t("Play 商店", "Play Store", "Play ストア")
+                    : Lang.t("Play 商店 (已接管)", "Play Store (hooked)", "Play ストア (偽装)");
+        }
+        if ("integrity.boot".equals(id)) {
+            boolean green = low.contains("vbstate=green")
+                    && !low.contains("flash.locked=0")
+                    && !low.contains("device_state=unlocked");
+            if (green) return Lang.t("绿锁正常", "Locked · green", "ロック正常");
+            if (DiagnosticClassifier.ST_OK.equals(e.status)) {
+                return Lang.t("已解锁 (T2 已接管)", "Unlocked (T2)", "解除済 (T2偽装)");
+            }
+            if (DiagnosticClassifier.ST_RISK.equals(e.status)) {
+                return Lang.t("已解锁 (Key 异常)", "Unlocked (bad key)", "解除済 (鍵異常)");
+            }
+            return Lang.t("已解锁 (未重签)", "Unlocked", "解除済");
+        }
+        if ("integrity.attestation".equals(id)) {
+            if ("unavailable".equals(low)) {
+                return DiagnosticClassifier.ST_OK.equals(e.status)
+                        ? Lang.t("T2 重签已接管", "T2 active", "T2再署名済")
+                        : Lang.t("底层不可用", "Unavailable", "利用不可");
+            }
+            boolean nativeLocked = (low.contains("boot=0") || low.contains("boot=verified"))
+                    && low.contains("locked=true");
+            if (nativeLocked) {
+                return DiagnosticClassifier.ST_OK.equals(e.status)
+                        ? Lang.t("TEE 硬件绿锁", "TEE verified", "TEE検証済")
+                        : Lang.t("TEE 需重签", "TEE needs re-sign", "TEE要再署名");
+            }
+            if (DiagnosticClassifier.ST_OK.equals(e.status)) {
+                return Lang.t("T2 重签已接管", "T2 re-signed", "T2再署名済");
+            }
+            if (low.contains("level=software")) {
+                return Lang.t("软件级 · 未锁", "Software · unlocked", "ソフト級・未ロック");
+            }
+            return Lang.t("TEE 未锁", "TEE unlocked", "TEE未ロック");
+        }
+        if ("integrity.keystore_module".equals(id)) {
+            if (low.contains("native-tee-direct")) {
+                return Lang.t("原厂 TEE 直通", "Native TEE direct", "純正TEE直通");
+            }
+            if (low.contains("keybox-aosp-sw") || low.contains("kb_state=aosp-sw")) {
+                return Lang.t("公开测试证 (需换)", "Public test cert", "公開テスト鍵");
+            }
+            if (low.contains("keybox-expired") || low.contains("kb_state=expired")) {
+                return Lang.t("证书已过期", "Cert expired", "期限切れ");
+            }
+            if (low.contains("module=none")) {
+                return Lang.t("未装重签模块", "No module", "モジュール未導入");
+            }
+            if (low.contains("keybox=absent") || low.contains("keybox=missing")) {
+                return Lang.t("未配置 Key", "No keybox", "鍵未設定");
+            }
+            if (low.contains("keybox-expiring-soon") || low.contains("kb_state=expiring")) {
+                return Lang.t("T2 重签就绪", "T2 ready", "T2準備完了");
+            }
+            return Lang.t("T2 重签就绪", "T2 ready", "T2準備完了");
+        }
+        if ("system.build_tags".equals(id)) {
+            if (low.contains("release-keys")) {
+                return Lang.t("正式签名", "release-keys", "正規署名");
+            }
+            if (low.contains("test-keys")) {
+                return Lang.t("测试签名", "test-keys", "テスト署名");
+            }
+            return raw;
+        }
+        if ("transport.cfuvid".equals(id)) {
+            return "present".equals(low)
+                    ? Lang.t("已签发访客 Cookie", "Issued", "発行済")
+                    : Lang.t("无记录", "None", "なし");
+        }
+        if ("transport.session".equals(id)) {
+            return "present".equals(low)
+                    ? Lang.t("已持会话凭证", "Active session", "セッション有")
+                    : Lang.t("无记录", "None", "なし");
+        }
+        if ("transport.trusted_cookie".equals(id)) {
+            return "present".equals(low)
+                    ? Lang.t("已持可信 Cookie", "Trusted cookie", "信頼Cookie有")
+                    : Lang.t("无记录", "None", "なし");
+        }
+        if ("account.trusted_device".equals(id)) {
+            if ("enrolled".equals(low)) return Lang.t("已登记", "Enrolled", "登録済");
+            if ("empty".equals(low)) return Lang.t("未登记", "Not enrolled", "未登録");
+            return raw;
+        }
+        if ("location.mode".equals(id)) {
+            if ("off".equals(low)) return Lang.t("已关闭", "Off", "オフ");
+            if ("high-accuracy".equals(low)) return Lang.t("高精度", "High accuracy", "高精度");
+            if ("battery-saving".equals(low)) return Lang.t("节电模式", "Battery saving", "省電力");
+            if ("sensors-only".equals(low)) return Lang.t("仅传感器", "Sensors only", "センサのみ");
+            return raw;
+        }
+        if ("location.mock".equals(id)) {
+            if ("no-mock".equals(low)) return Lang.t("未开启模拟", "Off", "オフ");
+            if ("mock".equals(low)) return Lang.t("已开启模拟", "Enabled", "有効");
+            return raw;
+        }
+        if ("location.appops".equals(id)) {
+            return formatAppOpsValue(raw);
+        }
+        if ("location.provider".equals(id)) {
+            return raw.replace("(mode off)", Lang.t("(已关闭)", "(mode off)", "(オフ)"));
+        }
+        if ("location.last_request".equals(id)) {
+            if ("blocked".equals(low)) {
+                return Lang.t("真实定位已拦截 (模拟未开)", "Blocked (spoof off)", "遮断中");
+            }
+            if (low.startsWith("spoof:")) {
+                String city = raw.substring(6).trim();
+                return Lang.t("模拟生效 (" + city + ")", "Spoofed (" + city + ")", "偽装中 (" + city + ")");
+            }
+            if ("spoof".equals(low)) {
+                return Lang.t("模拟定位生效", "Spoofed", "偽装中");
+            }
+            if (low.startsWith("served=")) {
+                String n = extractKv(raw, "served=");
+                return "0".equals(n)
+                        ? Lang.t("已拦截 (0 次请求)", "0 requests", "要求 0 回")
+                        : Lang.t("已响应 " + n + " 次", "Served " + n, n + " 回応答");
+            }
+            return raw;
+        }
+        if (id.startsWith("permission.")) {
+            if ("granted".equals(low)) return Lang.t("已授权", "Granted", "許可済");
+            if ("denied".equals(low)) return Lang.t("已拒绝", "Denied", "拒否");
+            if ("not-requested".equals(low)) return Lang.t("未申请", "Not requested", "未要求");
+            if ("approximate".equals(low)) return Lang.t("仅大致位置", "Approximate", "おおよそ");
+            return raw;
+        }
+        if ("target.state".equals(id)) {
+            if ("running".equals(low)) return Lang.t("运行中", "Running", "実行中");
+            if ("stopped".equals(low)) return Lang.t("未运行", "Stopped", "停止中");
+            return raw;
+        }
+        if ("target.network_view".equals(id)) {
+            if ("clean".equals(low)) {
+                String note = item.note();
+                if (note != null && note.startsWith("ifaces:") && note.length() > 7) {
+                    String ifs = note.substring(7);
+                    return Lang.t("无代理·无隧道 (" + ifs + ")", "Clean (" + ifs + ")", "正常 (" + ifs + ")");
+                }
+                return Lang.t("无代理 · 无隧道", "Clean (no VPN/proxy)", "正常");
+            }
+            if ("dirty".equals(low)) return Lang.t("含代理/隧道", "Proxy/VPN seen", "プロキシ検出");
+            return raw;
+        }
+        if ("target.network_addresses".equals(id)) {
+            if ("ipv4-only".equals(low)) {
+                return Lang.t("仅 IPv4 (无活跃网卡)", "IPv4 only", "IPv4のみ");
+            }
+            return raw;
+        }
+        if ("target.ipv6_spoof".equals(id)) {
+            if ("disabled".equals(low)) {
+                return Lang.t("已禁用 IPv6 (仅 IPv4)", "IPv6 off (IPv4 only)", "IPv6無効 (IPv4のみ)");
+            }
+            return raw;
+        }
+        if ("target.su.paths".equals(id)) {
+            return "0/10".equals(low)
+                    ? Lang.t("0/10 路径已隐藏", "0/10 hidden", "0/10 隠蔽済") : raw;
+        }
+        if ("target.su.packages".equals(id)) {
+            if ("0/17".equals(low)) {
+                return "strict".equals(item.note())
+                        ? Lang.t("0/17 · 严格隐身", "0/17 · strict", "0/17・厳格")
+                        : Lang.t("0/17 包已隐藏", "0/17 hidden", "0/17 隠蔽済");
+            }
+            return raw;
+        }
+        if ("target.su.properties".equals(id) && "clean".equals(low)) {
+            return Lang.t("debug=0 · secure=1", "debug=0 · secure=1", "debug=0・secure=1");
+        }
+        if ("target.su.mounts".equals(id)) {
+            return "0/7".equals(low)
+                    ? Lang.t("0/7 只读干净", "0/7 ro-clean", "0/7 読専") : raw;
+        }
+        if ("target.su".equals(id) && low.contains("file=hidden")) {
+            return Lang.t("路径/进程/挂载全隐藏", "All hidden", "全隠蔽");
+        }
+        if ("target.hw_ext".equals(id)) {
+            String mdl = extractKv(raw, "model=");
+            String sim = extractKv(raw, "sim=");
+            String simTxt = "real".equalsIgnoreCase(sim)
+                    ? Lang.t("真实SIM", "real SIM", "実SIM")
+                    : Lang.t("模拟SIM", "synth SIM", "擬似SIM");
+            if ("host-native".equalsIgnoreCase(mdl)) {
+                return Lang.t("原机机型 · " + simTxt, "Native model · " + simTxt, "純正機種・" + simTxt);
+            }
+            if (!mdl.isEmpty()) {
+                return Lang.t(mdl + " · 跨层对齐 · " + simTxt, mdl + " · aligned", mdl + "・整合");
+            }
+        }
+        if ("target.wifi_caps".equals(id)) {
+            if (low.contains("aligned")) return Lang.t("WAPI已关 · 14项对齐", "WAPI off · aligned", "WAPI無効・整合");
+            if (low.contains("host-native")) return Lang.t("WAPI已关 · 原机能力", "WAPI off · native", "WAPI無効・標準");
+            if (low.contains("passthrough")) return Lang.t("原机直通", "Passthrough", "透過");
+        }
+        if ("target.ime_usb".equals(id)) {
+            if (low.contains("overseas-allowlist")) return Lang.t("海外白名单 · USB隐藏", "Overseas IME · USB off", "海外IME・USB隠蔽");
+            if (low.contains("passthrough")) return Lang.t("输入法直通 · USB隐藏", "IME pass · USB off", "IME透過・USB隠蔽");
+        }
+        if ("target.active_shields".equals(id) && low.contains("udp-grease=shield")) {
+            return low.contains("browser=chrome")
+                    ? Lang.t("主动盾全开 · 含Chrome", "All shields + Chrome", "全シールド・Chrome")
+                    : Lang.t("主动盾全开", "All shields on", "全シールド有効");
+        }
+        if ("target.companion_duet".equals(id)) {
+            if ("not-installed".equals(low)) {
+                return Lang.t("未安装", "Not installed", "未導入");
+            }
+            String ver = extractKv(raw, "v=");
+            String cfg = extractKv(raw, "cfg=");
+            String did = extractKv(raw, "did=");
+            String ck = extractKv(raw, "ck=");
+            String org = extractKv(raw, "org=");
+            String pb = extractKv(raw, "pb=");
+            String proc = extractKv(raw, "proc=");
+            if (!ver.isEmpty()) {
+                StringBuilder sb = new StringBuilder(ver);
+                if ("synced".equals(cfg)) sb.append(Lang.t(" · 已同步", " · synced", "・同期済"));
+                if (!did.isEmpty() && !"none".equals(did)) sb.append(" · id:").append(did);
+                if ("1".equals(ck)) sb.append(Lang.t(" · 已登录", " · signed-in", "・ログイン済"));
+                if ("1".equals(org) || "1".equals(pb)) sb.append(Lang.t(" · 组织缓存", " · org", "・組織"));
+                if ("running".equals(proc)) sb.append(Lang.t(" · 运行中", " · running", "・実行中"));
+                return sb.toString();
+            }
+        }
+        if ("target.exit_census".equals(id)) {
+            if (low.startsWith("reported")) {
+                return raw.replace("reported", Lang.t("已上报退出记录", "Reported", "報告済"));
+            }
+            if (low.startsWith("present")) {
+                return raw.replace("present", Lang.t("存在退出缓存", "Present", "記録あり"));
+            }
+        }
+        if ("sdk.datadog.rum_switch".equals(id)) {
+            if (low.startsWith("off_")) return Lang.t("已关闭 (" + raw + ")", "Off (" + raw + ")", "オフ (" + raw + ")");
+            if (low.startsWith("on_")) return Lang.t("已开启 (" + raw + ")", "On (" + raw + ")", "オン (" + raw + ")");
+        }
+        if ("sdk.block_store_attempt".equals(id)) {
+            if ("attempted".equals(low)) return Lang.t("曾尝试跨重装回溯", "Recovery attempted", "復元試行あり");
         }
         return raw;
+    }
+
+    private static String formatAppOpsValue(String raw) {
+        String fine = extractKv(raw, "fine=");
+        String coarse = extractKv(raw, "coarse=");
+        if (fine.isEmpty() && coarse.isEmpty()) return raw;
+        return Lang.t("精确=" + appOpWord(fine) + " · 粗略=" + appOpWord(coarse),
+                "fine=" + fine + " coarse=" + coarse,
+                "精密=" + appOpWord(fine) + "・粗=" + appOpWord(coarse));
+    }
+
+    private static String extractKv(String raw, String prefix) {
+        int idx = raw.indexOf(prefix);
+        if (idx < 0) return "";
+        int start = idx + prefix.length();
+        int end = raw.indexOf(' ', start);
+        return (end < 0 ? raw.substring(start) : raw.substring(start, end)).trim();
+    }
+
+    private static String appOpWord(String mode) {
+        String m = mode == null ? "" : mode.trim().toLowerCase(Locale.ROOT);
+        if ("ignore".equals(m) || "deny".equals(m)) return Lang.t("禁止", "deny", "拒否");
+        if ("allow".equals(m)) return Lang.t("允许", "allow", "許可");
+        if ("foreground".equals(m)) return Lang.t("仅前台", "fg", "前面のみ");
+        if ("default".equals(m)) return Lang.t("默认", "default", "既定");
+        return mode == null || mode.isEmpty() ? "—" : mode;
     }
 
     private static String dimLabel(String dimId) {
@@ -2187,7 +2754,10 @@ final class TargetViewPanel extends UiSection {
             case "target.su.properties": return Lang.t("调试属性自检", "Debug props check", "デバッグ属性検査");
             case "target.su.mounts": return Lang.t("系统挂载自检", "System mounts check", "マウント検査");
             case "target.ime_usb": return Lang.t("输入法与 USB 清洗", "IME allowlist & USB", "IME・USB 洗浄");
-            case "target.hw_ext": return Lang.t("基带 / SKU / 无卡扩展", "Bootloader / SKU / SIM ext", "ベースバンド・SKU 拡張");
+            case "target.hw_ext": return Lang.t("硬件跨层 / Vulkan / SoC 对齐", "HW / Vulkan / SoC ext", "HW・Vulkan・SoC 整合");
+            case "target.active_shields": return Lang.t("保镖主动盾与伴随防护", "Active shields & companion", "能動シールド・伴走保護");
+            case "target.companion_duet": return Lang.t("伴随应用 Claude Duet", "Companion Claude Duet", "伴走アプリ Claude Duet");
+            case "target.exit_census": return Lang.t("进程退出统计缓存", "Process exit census", "プロセス終了統計");
             case "system.build_tags": return Lang.t("系统签名标签", "Build tags", "ビルドタグ");
             // Integrity
             case "integrity.boot":
@@ -2222,7 +2792,10 @@ final class TargetViewPanel extends UiSection {
             case "sdk.statsig.stable": return Lang.t("Statsig 稳定 ID", "Statsig stable ID", "Statsig ID");
             case "sdk.statsig.locale": return Lang.t("Statsig 语言", "Statsig locale", "Statsig 言語");
             case "sdk.datadog.anonymous": return Lang.t("Datadog 匿名 ID", "Datadog anon ID", "Datadog ID");
+            case "sdk.datadog.rum_switch": return Lang.t("Datadog RUM 开关", "Datadog RUM switch", "Datadog RUM 切替");
             case "sdk.datadog.play_country": return Lang.t("Datadog 商店国别", "Datadog Play region", "Datadog 国");
+            case "sdk.revenuecat.storefront": return Lang.t("RevenueCat 商店国别", "RevenueCat storefront", "RevenueCat 国");
+            case "sdk.block_store_attempt": return Lang.t("Block Store 回溯尝试", "Block Store attempt", "Block Store 試行");
             case "sdk.segment.anonymous": return Lang.t("Segment 匿名 ID", "Segment anon ID", "Segment 匿名 ID");
             case "sdk.segment.device": return Lang.t("Segment 设备 ID", "Segment device ID", "Segment 端末 ID");
             case "sdk.segment.user": return Lang.t("Segment 用户 ID", "Segment user ID", "Segment ユーザ ID");
@@ -2249,6 +2822,7 @@ final class TargetViewPanel extends UiSection {
             case "transport.oai_sc": return Lang.t("OpenAI 会话 Cookie", "OpenAI session cookie", "OAI セッション");
             case "transport.oailb": return Lang.t("OpenAI 路由 Cookie", "OpenAI routing cookie", "OAI ルート");
             case "transport.session": return Lang.t("会话凭证", "Session token", "セッション");
+            case "transport.trusted_cookie": return Lang.t("可信设备 Cookie", "Trusted device cookies", "信頼端末 Cookie");
             // Permissions & Process
             case "target.state": return Lang.t("目标进程状态", "Target process", "対象プロセス");
             case "target.version": return Lang.t("目标应用版本", "Target version", "対象バージョン");
@@ -2262,7 +2836,7 @@ final class TargetViewPanel extends UiSection {
             case "permission.body_sensors": return Lang.t("身体传感器权限", "Body sensors", "体センサ");
             case "permission.calendar": return Lang.t("日历权限", "Calendar", "カレンダー");
             case "permission.health": return Lang.t("健康数据权限", "Health data", "ヘルスデータ");
-            case "permission.screen_capture": return Lang.t("录屏权限", "Screen capture", "画面録画");
+            case "permission.screen_capture": return Lang.t("截屏检测权限", "Screen capture detect", "スクショ検知");
             case "permission.wifi": return Lang.t("附近 Wi-Fi 权限", "Nearby Wi-Fi", "付近の Wi-Fi");
             default: return id;
         }
@@ -2310,10 +2884,10 @@ final class TargetViewPanel extends UiSection {
             return "Telephony / Build / Location / PM / DRM";
         }
         if (BodyguardPolicy.GATE_DYNAMIC_CODE.equals(gate)) {
-            return "DexClassLoader / InMemoryDex / exec";
+            return "DexClassLoader / exec (service/cmd/hostname neutralized)";
         }
         if (BodyguardPolicy.GATE_EGRESS_HOST.equals(gate)) {
-            return "DNS / URL / Socket allowlist";
+            return "DNS / URL / UDP GREASE & loopback shields";
         }
         return "/proc/self/* /sys/* su";
     }

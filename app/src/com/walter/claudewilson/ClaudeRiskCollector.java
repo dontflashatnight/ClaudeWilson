@@ -61,7 +61,7 @@ final class ClaudeRiskCollector {
 
     RiskModel collect(Context context, TargetSpec spec, Snapshot snapshot,
                       String playCountry, boolean fast) {
-        if (spec == null || !"claude".equals(spec.id())) {
+        if (spec == null || (!"claude".equals(spec.id()) && !"duet".equals(spec.id()))) {
             return RiskModel.EMPTY;
         }
         Map<String, String> data = new LinkedHashMap<String, String>();
@@ -79,7 +79,7 @@ final class ClaudeRiskCollector {
         String freshPayload = null;
         String statManifestRaw = null;
         String spoolRaw = null;
-        long spoolReqOffset = LedgerIngestor.spoolOffset(spec.id());
+        long spoolReqOffset = LedgerIngestor.spoolOffset(context, spec.id());
         if (privileged && ShellQuote.packageName(spec.packageName())) {
             String probeCmd = "echo \"LOC=$(cmd locale get-app-locales " + spec.packageName() + userOpt
                     + " 2>/dev/null | tr '\\n' ' ')\"; echo \"PID=$(pidof "
@@ -90,9 +90,11 @@ final class ClaudeRiskCollector {
                 String sf = com.walter.claudewilson.model.TelemetryRingCodec.spoolPath(spec.id());
                 probeCmd = probeCmd + "; printf '\\n@@SPOOL\\n'; "
                         + "if [ -f " + sf + " ]; then SZ=$(stat -c '%s' " + sf + " 2>/dev/null); "
-                        + "echo \"SZ=$SZ\"; [ -n \"$SZ\" ] && [ \"$SZ\" -gt " + spoolReqOffset
-                        + " ] && tail -c +" + (spoolReqOffset + 1L) + " " + sf
-                        + " 2>/dev/null | head -c 57344; else echo MISSING; fi";
+                        + "echo \"SZ=$SZ\"; if [ -n \"$SZ\" ] && [ \"$SZ\" -lt " + spoolReqOffset
+                        + " ]; then echo RESET=1; head -c 57344 " + sf + " 2>/dev/null; "
+                        + "elif [ -n \"$SZ\" ] && [ \"$SZ\" -gt " + spoolReqOffset
+                        + " ]; then tail -c +" + (spoolReqOffset + 1L) + " " + sf
+                        + " 2>/dev/null | head -c 57344; fi; printf '@@END\\n'; else echo MISSING; fi";
             }
             if (root && !fast) {
                 probeCmd = probeCmd + "; printf '\\n@@STAT\\n'; "
@@ -136,6 +138,23 @@ final class ClaudeRiskCollector {
                         context, spec.id(), spaceUser, spoolRaw, spoolReqOffset);
                 if (drained < 0) {
                     new RootActions(context).ensureTelemetrySpool(spec, spaceUser);
+                }
+                // Drain companion spools (e.g. Claude Duet / com.anthropic.aibo) into this ledger.
+                for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+                    long compOff = LedgerIngestor.spoolOffset(context, comp.id());
+                    String csf = com.walter.claudewilson.model.TelemetryRingCodec.spoolPath(comp.id());
+                    String cCmd = "if [ -f " + csf + " ]; then SZ=$(stat -c '%s' " + csf + " 2>/dev/null); "
+                            + "echo \"SZ=$SZ\"; if [ -n \"$SZ\" ] && [ \"$SZ\" -lt " + compOff
+                            + " ]; then echo RESET=1; head -c 57344 " + csf + " 2>/dev/null; "
+                            + "elif [ -n \"$SZ\" ] && [ \"$SZ\" -gt " + compOff
+                            + " ]; then tail -c +" + (compOff + 1L) + " " + csf
+                            + " 2>/dev/null | head -c 57344; fi; printf '@@END\\n'; else echo MISSING; fi";
+                    String cRaw = RootShell.run(cCmd, 61440, 3000L);
+                    int cDrained = LedgerIngestor.ingestSpoolSection(
+                            context, comp.id(), spec.id(), spaceUser, cRaw, compOff);
+                    if (cDrained < 0) {
+                        new RootActions(context).ensureTelemetrySpool(comp, spaceUser);
+                    }
                 }
             }
 
@@ -208,6 +227,9 @@ final class ClaudeRiskCollector {
                     }
                 }
                 BodyguardExitReader.harvest(context, spec, spaceUser, !fast && anyFileChanged);
+                for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(spec)) {
+                    BodyguardExitReader.harvest(context, comp, spaceUser, !fast && anyFileChanged);
+                }
                 if (!data.containsKey("target_app")) {
                     put(data, "target_app", packageVersion(context, spec.packageName()));
                 }
@@ -243,6 +265,9 @@ final class ClaudeRiskCollector {
         // The target's TLS state is a read of the same platform trust store it checks; no root
         // or target process is required for this fact.
         put(data, "tls_exposed", tlsState());
+        if (!data.containsKey("installer") && "true".equals(data.get("payload_active"))) {
+            data.put("installer", "hooked:com.android.vending");
+        }
         String timezone = TimeZone.getDefault().getID();
         return ClaudeChecklist.build(data, hook, snapshot, timezone, playCountry, live);
     }
@@ -311,7 +336,20 @@ final class ClaudeRiskCollector {
         Map<String, String> cookies = counts(raw.get("cookies"));
         if (cookies != null) {
             put(out, "cfuvid", cookies.get("_cfuvid"));
-            put(out, "session", cookies.get("sessionKeyV3"));
+            String session = cookies.get("sessionKeyV3");
+            if (session == null || "0".equals(session)) {
+                String legacySession = cookies.get("sessionKey");
+                if (legacySession != null && !"0".equals(legacySession)) {
+                    session = legacySession;
+                }
+            }
+            put(out, "session", session);
+            int trustedSum = parseCookieCount(cookies.get("__Host-ant_trusted_device"))
+                    + parseCookieCount(cookies.get("__Host-ant_t3"))
+                    + parseCookieCount(cookies.get("__Host-Http-ant_t4"));
+            if (trustedSum > 0) {
+                put(out, "trusted_cookie", String.valueOf(trustedSum));
+            }
         }
 
         String payload = raw.get("payload");
@@ -340,6 +378,20 @@ final class ClaudeRiskCollector {
         boolean overseas = com.walter.claudewilson.model.PersonaSynth.isOverseasPersona(payloadIso, payloadLoc);
         String payloadAid = json(payload, "androidId", false);
         if (payload != null && !payload.trim().isEmpty()) {
+            put(out, "payload_active", "true");
+            boolean ipv6Disabled = payloadBool(payload, "ipv6Disabled");
+            String ipv6Pfx = json(payload, "ipv6Prefix", false);
+            String ipv6Mob = json(payload, "ipv6MobilePrefix", false);
+            String effV6 = (ipv6Pfx != null && !ipv6Pfx.isEmpty())
+                    ? ipv6Pfx : (ipv6Mob != null ? ipv6Mob : "");
+            put(out, "payload_ipv6_disabled", ipv6Disabled ? "true" : "false");
+            put(out, "payload_ipv6_prefix", ipv6Disabled ? "" : effV6);
+            put(out, "payload_appvis_strict", payloadBool(payload, "appVisStrict") ? "true" : "false");
+            boolean locOn = payload.contains("\"location\":{\"enabled\":true")
+                    || payload.contains("\"location\": {\"enabled\": true");
+            put(out, "payload_loc_enabled", locOn ? "true" : "false");
+            String locCity = json(payload, "city", false);
+            put(out, "payload_loc_city", locCity != null ? locCity : "");
             String wvPrefix = payloadAid != null && payloadAid.length() >= 8
                     ? payloadAid.substring(0, 8) : "seeded";
             put(out, "target_widevine", "synth:L1/HDCP6 (" + wvPrefix + ")");
@@ -349,15 +401,46 @@ final class ClaudeRiskCollector {
             put(out, "target_ime_usb", overseas
                     ? "ime=overseas-allowlist usb=hidden"
                     : "ime=passthrough usb=hidden");
+            String brand = json(payload, "BRAND", false);
+            put(out, "payload_device_model", model != null ? model : "");
+            put(out, "payload_device_brand", brand != null ? brand : "");
             String simMode = keepRealSim ? "real" : "synthetic";
             put(out, "target_hw_ext", deviceSpoofed
                     ? ("model=" + (model != null ? model : "?")
-                            + " bl/sku/radio=aligned tac=suppressed sim=" + simMode)
-                    : ("model=host-native sim=" + simMode));
+                            + " bl/sku/radio/vk/gl/webgl/cpu/soc/uname=aligned sim=" + simMode)
+                    : ("model=host-native uname/tcp-rtt=aligned sim=" + simMode));
+            boolean hasChromeComp = payload.contains("com.android.chrome");
+            put(out, "target_active_shields",
+                    "udp-grease=shield loopback=shield tcp-rtt=aligned cmd=neutralized"
+                            + (hasChromeComp ? " browser=chrome" : ""));
+        }
+        String compDuet = raw.get("companion_duet");
+        if (compDuet != null && !compDuet.trim().isEmpty()) {
+            put(out, "companion_duet", compDuet.trim().replace('\n', ' '));
+        }
+        String exitCensus = raw.get("process_exit_census");
+        if (exitCensus != null && !exitCensus.trim().isEmpty()) {
+            String first = exitCensus.trim().split("\\n")[0].trim();
+            int colon = first.indexOf(':');
+            String sz = colon > 0 ? first.substring(colon + 1).trim() : "";
+            boolean rep = exitCensus.contains("reported_through_epoch_ms");
+            put(out, "process_exit_census", (rep ? "reported" : "present")
+                    + (sz.isEmpty() ? "" : " (" + sz + "B)"));
+        }
+        String rumSw = raw.get("rum_switch");
+        if (rumSw != null && !rumSw.trim().isEmpty()) {
+            put(out, "rum_switch", rumSw.trim().split("\\n")[0].trim());
         }
         String ks = raw.get("keystore_module");
         if (ks != null && !ks.trim().isEmpty()) {
-            put(out, "keystore_module", ks.trim().replace('\n', ' '));
+            String ksLine = ks.trim().replace('\n', ' ');
+            String kbCerts = raw.get("keybox_certs");
+            if (kbCerts != null && kbCerts.contains("BEGIN CERTIFICATE")) {
+                String kbState = com.walter.claudewilson.model.ClaudeChecklist
+                        .inspectKeyboxCerts(kbCerts, System.currentTimeMillis());
+                ksLine = ksLine + " kb_state=" + kbState;
+            }
+            put(out, "keystore_module", ksLine);
         }
     }
 
@@ -385,6 +468,71 @@ final class ClaudeRiskCollector {
         }
     }
 
+    static String keystoreModuleProbeScript(String pkg) {
+        return "M=none; "
+                + "for D in /data/adb/modules/teesim /data/adb/modules/TEESimulator "
+                + "/data/adb/modules/teesimulator /data/adb/modules/OhMyKeymint /data/adb/modules/tricky_store; do "
+                + "[ -d \"$D\" ] && [ ! -f \"$D/disable\" ] && M=$(basename \"$D\") && break; done; "
+                + "[ \"$M\" = none ] && [ -d /data/adb/teesim ] && M=teesim_dir; "
+                + "[ \"$M\" = none ] && [ -d /data/adb/tricky_store ] && M=tricky_store_dir; "
+                + "KB=absent; KBF=''; "
+                + "for K in /data/adb/teesim/real_keybox.xml /data/adb/teesim/keybox.xml "
+                + "/data/adb/tricky_store/keybox.xml /data/adb/omk/keybox.xml; do "
+                + "[ -s \"$K\" ] && KB=present && KBF=\"$K\" && break; done; "
+                + "TF=/data/adb/tricky_store/target.txt; "
+                + "[ -f \"$TF\" ] || TF=/data/adb/teesim/target.txt; "
+                + "CL=missing; GM=missing; "
+                + "if [ -f \"$TF\" ]; then "
+                + "CL=$(awk -v tp='" + pkg + "' '{gsub(/\\r/,\"\"); if($0==tp\"!\") c=\"gen\"; else if(($0==tp || $0==tp\"?\") && c!=\"gen\") c=\"listed\"} END{print (c?c:\"missing\")}' \"$TF\" 2>/dev/null); "
+                + "GM=$(awk '{gsub(/\\r/,\"\"); if($0==\"com.google.android.gms!\") c=\"gen\"; else if(($0==\"com.google.android.gms\" || $0==\"com.google.android.gms?\") && c!=\"gen\") c=\"listed\"} END{print (c?c:\"missing\")}' \"$TF\" 2>/dev/null); "
+                + "[ -n \"$CL\" ] || CL=missing; [ -n \"$GM\" ] || GM=missing; "
+                + "fi; "
+                + "TC=absent; "
+                + "if [ -s /data/adb/teesim/config.json ]; then TC=present; "
+                + "grep -q '" + pkg + "' /data/adb/teesim/config.json 2>/dev/null && CL=gen; "
+                + "grep -q 'com.google.android.gms' /data/adb/teesim/config.json 2>/dev/null && GM=gen; fi; "
+                + "SV=absent; "
+                + "([ -s /data/adb/tricky_store/spoof_build_vars ] || [ -s /data/adb/teesim/spoof_build_vars ]) && SV=present; "
+                + "RKP=none; "
+                + "for RD in /data/adb/modules/rkp_mfr_auto /data/adb/modules/rkp_mini_deployer "
+                + "/data/adb/modules/rkp-mini /data/adb/modules/RKP-Mfr-Auto-Match; do "
+                + "[ -d \"$RD\" ] && [ ! -f \"$RD/disable\" ] && RKP=$(basename \"$RD\") && break; done; "
+                + "ISS=other_rkp_hal; "
+                + "if ls /vendor/lib64/libskeymint* >/dev/null 2>&1 "
+                + "|| service check vendor.samsung.hardware.security.sehkeymint.ISehKeyMintExtension/default 2>/dev/null | grep -q ': found$'; then "
+                + "ISS=samsung_knox; "
+                + "elif ! service check android.hardware.security.keymint.IRemotelyProvisionedComponent/default 2>/dev/null | grep -q ': found$'; then "
+                + "ISS=no_rkp_hal; "
+                + "elif [ -f /vendor/lib64/libkeymasterdeviceutils.so ] && [ -e /dev/smcinvoke ]; then "
+                + "ISS=qcom_rkp_candidate; "
+                + "elif (getprop ro.soc.manufacturer; getprop ro.hardware; getprop ro.board.platform) 2>/dev/null | grep -qiE 'mediatek|^mt[0-9]' "
+                + "&& ls /apex/com.android.rkpd/priv-app/*/*.apk >/dev/null 2>&1; then "
+                + "ISS=mtk_rkp_candidate; fi; "
+                + "TB=unknown; "
+                + "if [ -f /data/adb/tricky_store/tee_status ]; then "
+                + "grep -q 'teeBroken=true' /data/adb/tricky_store/tee_status 2>/dev/null && TB=true; "
+                + "grep -q 'teeBroken=false' /data/adb/tricky_store/tee_status 2>/dev/null && TB=false; fi; "
+                + "VB=$(getprop ro.boot.verifiedbootstate 2>/dev/null); [ -n \"$VB\" ] || VB=unknown; "
+                + "AB=absent; "
+                + "if [ '" + pkg + "' = 'com.anthropic.claude' ] && pm path com.anthropic.aibo >/dev/null 2>&1; then "
+                + "AB=missing; "
+                + "[ -f \"$TF\" ] && AB=$(awk '{gsub(/\\r/,\"\"); if($0==\"com.anthropic.aibo!\") c=\"gen\"; else if(($0==\"com.anthropic.aibo\" || $0==\"com.anthropic.aibo?\") && c!=\"gen\") c=\"listed\"} END{print (c?c:\"missing\")}' \"$TF\" 2>/dev/null); "
+                + "[ -s /data/adb/teesim/config.json ] && grep -q 'com.anthropic.aibo' /data/adb/teesim/config.json 2>/dev/null && AB=gen; "
+                + "[ -n \"$AB\" ] || AB=missing; fi; "
+                + "DM=dead; "
+                + "(pidof TEESimulator tricky_store tricky_store_daemon omk >/dev/null 2>&1 "
+                + "|| ps -Af 2>/dev/null | grep -iE '[T]EESimulator|[t]ricky_store|/[d]aemon /data/adb/modules/(tricky_store|teesim|OhMyKeymint)|[o]hmykeymint' >/dev/null 2>&1) && DM=alive; "
+                + "echo \"module=$M daemon=$DM keybox=$KB claude=$CL aibo=$AB gms=$GM spoof_vars=$SV teesim_cfg=$TC rkp=$RKP issuer_cap=$ISS tee_broken=$TB vboot=$VB\"";
+    }
+
+    static String keyboxCertsProbeScript() {
+        return "for K in /data/adb/teesim/real_keybox.xml /data/adb/teesim/keybox.xml "
+                + "/data/adb/tricky_store/keybox.xml /data/adb/omk/keybox.xml; do "
+                + "if [ -s \"$K\" ]; then "
+                + "sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' \"$K\" | head -c 16384; "
+                + "break; fi; done";
+    }
+
     /** Single-process stat call (~22ms vs ~368ms for 29 subshell forks). */
     private static String statManifestScript(String pkg, String user) {
         StringBuilder s = new StringBuilder();
@@ -398,9 +546,14 @@ final class ClaudeRiskCollector {
         }
         s.append("stat -c '%n|%Y:%s' ")
                 .append("\"$P/shared_prefs/device_id_prefs.xml\" ")
+                .append("\"$P\"/files/datastores/*_aibo.preferences_pb ")
+                .append("\"$P\"/files/datastores/*_aibo.preferences_pb.spare ")
+                .append("\"$P/files/datastore/_aibo.preferences_pb\" ")
                 .append("\"$P\"/shared_prefs/analytics-android-*.xml ")
                 .append("\"$P/files/INSTALLATION\" ")
                 .append("\"$P/files/datastores/sift_queue.preferences_pb\" ")
+                .append("\"$P/files/datastores/process_exit_census.preferences_pb\" ")
+                .append("\"$P\"/no_backup/rum-switch/* ")
                 .append("\"$P/cache/sentry\" ")
                 .append("\"$P\"/cache/datadog-*/datastore_v0/rum/anonymous_id_key ")
                 .append("\"$P\"/no_backup/PersistedInstallation.*.json ")
@@ -417,7 +570,19 @@ final class ClaudeRiskCollector {
                 .append("\"$P/files/hookcheck.txt\" ")
                 .append("\"$P\"/cache/sentry/*/.scope-cache/breadcrumbs.json ")
                 .append("\"$P\"/cache/sentry/*/.scope-cache/tags.json ")
-                .append("\"$P\"/cache/datadog-*/last_view_event 2>/dev/null || true\n");
+                .append("\"$P\"/cache/datadog-*/last_view_event ");
+        if ("com.anthropic.claude".equals(pkg)) {
+            String ap = "0".equals(user)
+                    ? "/data/data/com.anthropic.aibo"
+                    : "/data/user/" + user + "/com.anthropic.aibo";
+            s.append("\"").append(ap).append("/shared_prefs/device_id_prefs.xml\" ")
+                    .append("\"").append(ap).append("/shared_prefs/analytics_state.xml\" ")
+                    .append("\"").append(ap).append("\"/shared_prefs/aibo_account_organizations_*.xml ")
+                    .append("\"").append(ap).append("\"/shared_prefs/user_cookies_*.xml ")
+                    .append("\"").append(ap).append("\"/files/datastores/*_aibo.preferences_pb ")
+                    .append("\"").append(ap).append("\"/files/datastores/*_aibo.preferences_pb.spare ");
+        }
+        s.append("2>/dev/null || true\n");
         return s.toString();
     }
 
@@ -480,9 +645,11 @@ final class ClaudeRiskCollector {
                 "F=\"$P/cache/cw-telemetry/events.jsonl\"; "
                         + "[ -f \"$F\" ] && cat \"$F\" 2>/dev/null");
         if (want(only, "cookies")) section(s, "cookies",
-                "F=$(ls \"$P\"/shared_prefs/user_cookies_*.xml 2>/dev/null | head -1); "
-                        + "if [ -n \"$F\" ]; then for N in _cfuvid sessionKeyV3; do "
-                        + "C=$(grep -a -o \"$N\" \"$F\" | wc -l); echo \"$C $N\"; done; fi");
+                "if ls \"$P\"/shared_prefs/user_cookies_*.xml >/dev/null 2>&1; then "
+                        + "for N in _cfuvid sessionKeyV3 sessionKey __Host-ant_trusted_device "
+                        + "__Host-ant_t3 __Host-Http-ant_t4; do "
+                        + "C=$(grep -a -h -o \"$N\" \"$P\"/shared_prefs/user_cookies_*.xml 2>/dev/null | wc -l); "
+                        + "echo \"$C $N\"; done; fi");
         if (want(only, "hookcheck")) section(s, "hookcheck",
                 "cat \"$P/files/hookcheck.txt\" 2>/dev/null; "
                         + "for F in \"$P\"/files/hookcheck.*.txt; do "
@@ -491,26 +658,30 @@ final class ClaudeRiskCollector {
         if (only == null) section(s, "payload",
                 "F=/data/local/tmp/claudewilson/claude.json; "
                         + "[ -f \"$F\" ] && head -c 8192 \"$F\"");
-        if (only == null) section(s, "keystore_module",
-                "M=none; "
-                        + "for D in /data/adb/modules/TEESimulator /data/adb/modules/teesimulator "
-                        + "/data/adb/modules/OhMyKeymint /data/adb/modules/tricky_store; do "
-                        + "[ -d \"$D\" ] && [ ! -f \"$D/disable\" ] && M=$(basename \"$D\") && break; done; "
-                        + "[ \"$M\" = none ] && [ -d /data/adb/tricky_store ] && M=tricky_store_dir; "
-                        + "KB=absent; "
-                        + "for K in /data/adb/tricky_store/keybox.xml /data/adb/teesim/real_keybox.xml "
-                        + "/data/adb/teesim/keybox.xml /data/adb/omk/keybox.xml; do "
-                        + "[ -s \"$K\" ] && KB=present && break; done; "
-                        + "TF=/data/adb/tricky_store/target.txt; "
-                        + "[ -f \"$TF\" ] || TF=/data/adb/teesim/target.txt; "
-                        + "CL=missing; GM=missing; "
-                        + "if [ -f \"$TF\" ]; then "
-                        + "tr -d '\\r' < \"$TF\" | grep -qE '^com\\.anthropic\\.claude!' && CL=gen || "
-                        + "(tr -d '\\r' < \"$TF\" | grep -qE '^com\\.anthropic\\.claude([? \t]|$)' && CL=listed); "
-                        + "tr -d '\\r' < \"$TF\" | grep -qE '^com\\.google\\.android\\.gms!' && GM=gen || "
-                        + "(tr -d '\\r' < \"$TF\" | grep -qE '^com\\.google\\.android\\.gms([? \t]|$)' && GM=listed); "
-                        + "fi; "
-                        + "echo \"module=$M keybox=$KB claude=$CL gms=$GM\"");
+        if (only == null) section(s, "keystore_module", keystoreModuleProbeScript(pkg));
+        if (only == null) section(s, "keybox_certs", keyboxCertsProbeScript());
+        if (want(only, "companion_duet") && "com.anthropic.claude".equals(pkg)) section(s, "companion_duet",
+                "if pm path com.anthropic.aibo >/dev/null 2>&1; then "
+                        + ("0".equals(user)
+                                ? "AP=/proc/1/root/data/data/com.anthropic.aibo; [ -d \"$AP\" ] || AP=/data/data/com.anthropic.aibo; "
+                                : "AP=/proc/1/root/data/user/" + user + "/com.anthropic.aibo; [ -d \"$AP\" ] || AP=/data/user/" + user + "/com.anthropic.aibo; ")
+                        + "DV=$(dumpsys package com.anthropic.aibo 2>/dev/null | sed -n 's/.*versionName=//p' | head -1); "
+                        + "DJ=absent; [ -s /data/local/tmp/claudewilson/duet.json ] && DJ=synced; "
+                        + "DID=$(grep -a -o 'name=\"device_id\"[^>]*>[^<]*' \"$AP/shared_prefs/device_id_prefs.xml\" 2>/dev/null | sed 's/.*>//' | head -c 8); "
+                        + "[ -n \"$DID\" ] || DID=none; "
+                        + "CK=0; grep -a -q 'sessionKey' \"$AP\"/shared_prefs/user_cookies_*.xml 2>/dev/null && CK=1; "
+                        + "ORG=0; (ls \"$AP\"/shared_prefs/aibo_account_organizations_*.xml >/dev/null 2>&1 || grep -a -q 'identity_organization' \"$AP/shared_prefs/analytics_state.xml\" 2>/dev/null) && ORG=1; "
+                        + "DPB=$(ls \"$AP\"/files/datastores/*_aibo.preferences_pb 2>/dev/null | head -1); "
+                        + "PB=0; [ -n \"$DPB\" ] && PB=1; "
+                        + "DRUN=stopped; pidof com.anthropic.aibo >/dev/null 2>&1 && DRUN=running; "
+                        + "echo \"v=${DV:-installed} cfg=$DJ did=$DID ck=$CK org=$ORG pb=$PB proc=$DRUN\"; "
+                        + "else echo 'not-installed'; fi");
+        if (want(only, "process_exit_census")) section(s, "process_exit_census",
+                "F=\"$P/files/datastores/process_exit_census.preferences_pb\"; "
+                        + "if [ -f \"$F\" ]; then stat -c '%Y:%s' \"$F\" 2>/dev/null; "
+                        + "strings \"$F\" 2>/dev/null | grep -a -E 'reported_through|exit|kill|crash' | head -5; fi");
+        if (want(only, "rum_switch")) section(s, "rum_switch",
+                "ls -1 \"$P/no_backup/rum-switch\" 2>/dev/null | head -3");
         if (want(only, "sentry_breadcrumbs")) section(s, "sentry_breadcrumbs",
                 "F=$(ls \"$P\"/cache/sentry/*/.scope-cache/breadcrumbs.json 2>/dev/null | head -1); "
                         + "[ -f \"$F\" ] && tr '\\000' ' ' < \"$F\" | head -c 131072");
@@ -593,6 +764,17 @@ final class ClaudeRiskCollector {
             }
         }
         return out;
+    }
+
+    private static int parseCookieCount(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     private static Map<String, String> counts(String text) {

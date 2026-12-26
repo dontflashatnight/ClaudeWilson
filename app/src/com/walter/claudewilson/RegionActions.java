@@ -314,12 +314,22 @@ final class RegionActions {
         String pmUserOpt = nonZeroUser ? "--user " + userId + " " : "";
         String locUserOpt = nonZeroUser ? " --user " + userId : "";
         String localeArg = (locales == null || locales.isEmpty())
-                ? " --locales empty"
+                ? " --locales ''"
                 : " --locales " + com.walter.claudewilson.model.ShellQuote.quote(locales);
         String call = "cmd locale set-app-locales " + pkg + locUserOpt + localeArg;
         String wrapped = RootShell.wrappedLocaleCall("locale-restore", call, RootShell.rootReady());
         String command = "if pm path " + pmUserOpt + pkg + " >/dev/null 2>&1; then "
                 + wrapped + "; fi";
+        for (String compPkg : RootShell.companionPackages(pkg)) {
+            String compCall = "cmd locale set-app-locales " + compPkg + locUserOpt + localeArg;
+            String compWrapped = RootShell.wrappedLocaleCall("locale-restore", compCall, RootShell.rootReady());
+            command += "; if pm path " + pmUserOpt + compPkg + " >/dev/null 2>&1; then "
+                    + compWrapped + "; fi";
+        }
+        String credCall = "cmd locale set-app-locales " + RootShell.CREDENTIAL_MANAGER_PKG
+                + locUserOpt + localeArg;
+        command += "; (pm path " + pmUserOpt + RootShell.CREDENTIAL_MANAGER_PKG
+                + " >/dev/null 2>&1 && " + credCall + ") >/dev/null 2>&1 || true";
         return RootShell.run(command, 256);
     }
 

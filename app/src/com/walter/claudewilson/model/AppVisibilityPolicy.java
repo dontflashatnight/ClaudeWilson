@@ -293,8 +293,22 @@ public final class AppVisibilityPolicy {
         if (pkg == null || pkg.isEmpty()) {
             return false;
         }
-        if (targetPkg != null && !targetPkg.isEmpty() && targetPkg.equals(pkg)) {
-            return true;
+        if (targetPkg != null && !targetPkg.isEmpty()) {
+            if (targetPkg.equals(pkg)) {
+                return true;
+            }
+            TargetSpec callerSpec = TargetRegistry.byPackage(targetPkg);
+            if (callerSpec != null) {
+                TargetSpec owner = TargetRegistry.primaryOf(callerSpec);
+                if (owner != null && owner.packageName().equals(pkg)) {
+                    return true;
+                }
+                for (TargetSpec comp : TargetRegistry.companions(owner)) {
+                    if (comp.packageName().equals(pkg)) {
+                        return true;
+                    }
+                }
+            }
         }
         if (ESSENTIAL_EXACT.contains(pkg)) {
             return true;
@@ -372,6 +386,9 @@ public final class AppVisibilityPolicy {
             return true;
         }
         if (isEssentialPackage(pkg, targetPkg)) {
+            return false;
+        }
+        if (TargetRegistry.isSameTargetGroup(pkg, targetPkg)) {
             return false;
         }
         if (extraHidden != null && extraHidden.contains(pkg)) {

@@ -1050,17 +1050,8 @@ final class AppVisibilitySheet {
         dialog.setContentView(sheet);
         Window w = dialog.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setDimAmount(0.62f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(CARD);
-            float r = dp(ctx, 20);
-            bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-            bg.setStroke(dp(ctx, 1), STROKE2);
-            sheet.setBackground(bg);
+            UiSection.styleBottomSheetWindow(ctx, w, sheet, CARD, STROKE2, 20, 0.88f);
             sheet.setTranslationY(dp(ctx, 36));
             sheet.setAlpha(0f);
             sheet.post(() -> sheet.animate()

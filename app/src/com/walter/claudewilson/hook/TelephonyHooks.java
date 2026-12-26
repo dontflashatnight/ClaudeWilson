@@ -53,8 +53,9 @@ final class TelephonyHooks {
                 }
             }
             if (HookContext.isModelSpoofed(config)) {
-                // Hide hardware IMEI TAC (first 8 digits) and align MMS User-Agent with spoofed model.
+                // Hide hardware IMEI TAC / manufacturer code and align MMS User-Agent with spoofed model.
                 hook(trace, tm, "getTypeAllocationCode", null);
+                hook(trace, tm, "getManufacturerCode", null);
                 hook(trace, tm, "getMmsUserAgent",
                         com.walter.claudewilson.model.PersonaSynth.syntheticMmsUserAgent(
                                 config.build.get("MODEL")));

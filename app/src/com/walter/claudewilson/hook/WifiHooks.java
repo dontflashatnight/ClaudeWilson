@@ -88,6 +88,96 @@ final class WifiHooks {
                 });
             }
             installRttAndP2pGuards(loader);
+            try {
+                final WifiProfile.Ap primaryAp = connectedAp(aps);
+                final String primaryQuotedSsid = "\"" + primaryAp.ssid + "\"";
+                XposedBridge.hookAllMethods(WifiInfo.class, "getSSID",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (!active()) return;
+                        Object res = param.getResult();
+                        if (res instanceof String) {
+                            String cur = (String) res;
+                            for (WifiProfile.Ap ap : aps) {
+                                if (cur.equals("\"" + ap.ssid + "\"") || cur.equals(ap.ssid)) {
+                                    return;
+                                }
+                            }
+                        }
+                        param.setResult(primaryQuotedSsid);
+                    }
+                });
+                XposedBridge.hookAllMethods(WifiInfo.class, "getBSSID",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (!active()) return;
+                        Object res = param.getResult();
+                        if (res instanceof String) {
+                            String cur = (String) res;
+                            for (WifiProfile.Ap ap : aps) {
+                                if (cur.equalsIgnoreCase(ap.bssid)) {
+                                    return;
+                                }
+                            }
+                        }
+                        param.setResult(primaryAp.bssid);
+                    }
+                });
+                // Direct dynamic RSSI & MCS link speed hooks: active even without location
+                // permission (Android 12+ still returns RSSI/LinkSpeed via getTransportInfo)
+                // and ensures repeated calls on a cached WifiInfo instance never return a frozen value.
+                XposedBridge.hookAllMethods(WifiInfo.class, "getRssi",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (res instanceof Integer && ((Integer) res) <= -127) {
+                            return;
+                        }
+                        param.setResult(WIFI_NOISE.dynamicWifiRssi(
+                                primaryAp.bssid, primaryAp.level, SystemClock.elapsedRealtimeNanos()));
+                    }
+                });
+                final XC_MethodHook linkSpeedHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (res instanceof Integer && ((Integer) res) <= 0) {
+                            return;
+                        }
+                        long nowNanos = SystemClock.elapsedRealtimeNanos();
+                        int liveRssi = WIFI_NOISE.dynamicWifiRssi(
+                                primaryAp.bssid, primaryAp.level, nowNanos);
+                        String salt = "getRxLinkSpeedMbps".equals(param.method.getName())
+                                ? (primaryAp.bssid + ":rx") : primaryAp.bssid;
+                        param.setResult(WIFI_NOISE.dynamicWifiLinkSpeedMbps(
+                                salt, primaryAp.frequency, liveRssi, nowNanos));
+                    }
+                };
+                XposedBridge.hookAllMethods(WifiInfo.class, "getLinkSpeed", linkSpeedHook);
+                XposedBridge.hookAllMethods(WifiInfo.class, "getTxLinkSpeedMbps", linkSpeedHook);
+                XposedBridge.hookAllMethods(WifiInfo.class, "getRxLinkSpeedMbps", linkSpeedHook);
+                // Keep frequency & Wi-Fi standard physically coherent with band-matched MCS linkSpeed
+                // even when location permission is absent (avoiding 2.4GHz frequency + 5GHz speed).
+                XposedBridge.hookAllMethods(WifiInfo.class, "getFrequency",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (res instanceof Integer && ((Integer) res) > 0) {
+                            param.setResult(primaryAp.frequency);
+                        }
+                    }
+                });
+                XposedBridge.hookAllMethods(WifiInfo.class, "getWifiStandard",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (res instanceof Integer && ((Integer) res) > 0) {
+                            param.setResult(com.walter.claudewilson.model.CryptoSignalNoise
+                                    .wifiStandardForFrequency(primaryAp.frequency));
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
             status = "ok";
             if (HookEntry.debugLog) {
                 XposedBridge.log("ClaudeWilsonHook wifi status=ok aps=" + aps.size());
@@ -260,17 +350,21 @@ final class WifiHooks {
                 && context.checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") == 0;
     }
 
+    private static final com.walter.claudewilson.model.CryptoSignalNoise WIFI_NOISE =
+            com.walter.claudewilson.model.CryptoSignalNoise.ephemeral();
+
     @SuppressWarnings("deprecation")
     private static List<ScanResult> scanResults(List<WifiProfile.Ap> aps) {
         List<ScanResult> out = new ArrayList<>();
-        long timestamp = SystemClock.elapsedRealtimeNanos() / 1000L;
+        long elapsedNanos = SystemClock.elapsedRealtimeNanos();
+        long timestamp = elapsedNanos / 1000L;
         for (WifiProfile.Ap ap : aps) {
             try {
                 ScanResult result = new ScanResult();
                 result.SSID = ap.ssid;
                 result.BSSID = ap.bssid;
                 result.frequency = ap.frequency;
-                result.level = ap.level;
+                result.level = WIFI_NOISE.dynamicWifiRssi(ap.bssid, ap.level, elapsedNanos);
                 result.capabilities = ap.capabilities;
                 result.timestamp = timestamp;
                 setWifiSsid(result, ap.ssid);
@@ -318,35 +412,43 @@ final class WifiHooks {
         }
     }
 
-    private static WifiInfo connectionInfo(List<WifiProfile.Ap> aps) {
-        WifiProfile.Ap connected = null;
+    private static WifiProfile.Ap connectedAp(List<WifiProfile.Ap> aps) {
         for (WifiProfile.Ap ap : aps) {
             if (ap.connected) {
-                connected = ap;
-                break;
+                return ap;
             }
         }
-        if (connected == null) {
-            connected = aps.get(0);
-        }
+        return aps.get(0);
+    }
+
+    private static WifiInfo connectionInfo(List<WifiProfile.Ap> aps) {
+        WifiProfile.Ap connected = connectedAp(aps);
         try {
+            long elapsedNanos = SystemClock.elapsedRealtimeNanos();
+            int liveRssi = WIFI_NOISE.dynamicWifiRssi(connected.bssid, connected.level, elapsedNanos);
             WifiInfo.Builder builder = new WifiInfo.Builder()
                     .setSsid(connected.ssid.getBytes(StandardCharsets.UTF_8))
                     .setBssid(connected.bssid)
                     .setNetworkId(0)
-                    .setRssi(connected.level);
+                    .setRssi(liveRssi);
             if (HookContext.HOST_SDK_INT >= 31) {
                 builder.setCurrentSecurityType(2);
             }
             WifiInfo info = builder.build();
-            int speed = connected.frequency >= 5925 ? 1200 : 144;
+            int txSpeed = WIFI_NOISE.dynamicWifiLinkSpeedMbps(
+                    connected.bssid, connected.frequency, liveRssi, elapsedNanos);
+            int rxSpeed = WIFI_NOISE.dynamicWifiLinkSpeedMbps(
+                    connected.bssid + ":rx", connected.frequency, liveRssi, elapsedNanos);
+            int maxSpeed = com.walter.claudewilson.model.CryptoSignalNoise
+                    .maxWifiLinkSpeedMbps(connected.frequency);
             set(info, "mFrequency", connected.frequency);
-            set(info, "mLinkSpeed", speed);
-            set(info, "mTxLinkSpeed", speed);
-            set(info, "mRxLinkSpeed", speed);
-            set(info, "mMaxSupportedTxLinkSpeed", speed);
-            set(info, "mMaxSupportedRxLinkSpeed", speed);
-            set(info, "mWifiStandard", connected.frequency >= 5925 ? 6 : 5);
+            set(info, "mLinkSpeed", txSpeed);
+            set(info, "mTxLinkSpeed", txSpeed);
+            set(info, "mRxLinkSpeed", rxSpeed);
+            set(info, "mMaxSupportedTxLinkSpeed", maxSpeed);
+            set(info, "mMaxSupportedRxLinkSpeed", maxSpeed);
+            set(info, "mWifiStandard", com.walter.claudewilson.model.CryptoSignalNoise
+                    .wifiStandardForFrequency(connected.frequency));
             set(info, "mSupplicantState", SupplicantState.COMPLETED);
             set(info, "mHiddenSSID", false);
             set(info, "mIsCarrierMerged", false);

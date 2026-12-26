@@ -18,17 +18,22 @@
 #include <link.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <linux/tcp.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "native_api.h"
@@ -38,7 +43,7 @@
 #endif
 
 #define TAG "ClaudeWilsonHook"
-#define MAX_PROPS 64
+#define MAX_PROPS 128
 #define MAX_PROP_VALUE 92
 #define MAX_HIDDEN_IFACES 32
 #define MAX_FAKE_BYTES (16 * 1024 * 1024)
@@ -50,12 +55,53 @@ typedef int (*dl_phdr_cb)(struct dl_phdr_info *info, size_t size, void *data);
 static HookFunType hook_func;
 static int (*orig_open)(const char *, int, ...);
 static int (*orig_openat)(int, const char *, int, ...);
+static int (*orig_fstatat)(int, const char *, struct stat *, int);
+static int (*orig_faccessat)(int, const char *, int, int);
 static FILE *(*orig_fopen)(const char *, const char *);
 static int (*orig_property_get)(const char *, char *);
 static const prop_info *(*orig_property_find)(const char *);
+static int (*orig_property_read)(const prop_info *, char *, char *);
 static void (*orig_property_read_callback)(const prop_info *, prop_read_cb, void *);
 static int (*orig_dl_iterate_phdr)(dl_phdr_cb, void *);
 static int (*orig_getifaddrs)(struct ifaddrs **);
+static int (*orig_getsockopt)(int, int, int, void *, socklen_t *);
+static int (*orig_uname)(struct utsname *);
+
+/* Vulkan 1.0+ VkPhysicalDeviceProperties ABI layout (exact Khronos spec). */
+typedef struct {
+    uint32_t apiVersion;
+    uint32_t driverVersion;
+    uint32_t vendorID;
+    uint32_t deviceID;
+    uint32_t deviceType;
+    char deviceName[256];
+    uint8_t pipelineCacheUUID[16];
+} cw_vk_props;
+
+typedef struct {
+    uint32_t sType;
+    void *pNext;
+    cw_vk_props properties;
+} cw_vk_props2;
+
+typedef void (*vk_get_props_fn)(void *, cw_vk_props *);
+typedef void (*vk_get_props2_fn)(void *, cw_vk_props2 *);
+typedef const unsigned char *(*gl_get_string_fn)(unsigned int);
+
+static volatile vk_get_props_fn real_vk_get_props;
+static volatile vk_get_props2_fn real_vk_get_props2;
+static volatile int vk_module_hooked;
+static uint32_t spoof_vk_vendor;
+static uint32_t spoof_vk_device;
+static char spoof_vk_name[256];
+static volatile int has_spoofed_vk;
+static volatile gl_get_string_fn real_gl_get_string;
+static volatile int gles_module_hooked;
+static char spoof_gl_vendor[128];
+static char spoof_gl_renderer[256];
+static volatile int has_spoofed_gles;
+static int spoof_cpu_freqs[16];
+static volatile int spoof_cpu_freq_count;
 
 typedef struct {
     uint32_t serial;
@@ -170,6 +216,31 @@ static int is_proc_path(const char *path) {
             || strcmp(base, "smaps_rollup") == 0
             || strcmp(base, "status") == 0 || strcmp(base, "stat") == 0
             || strcmp(base, "if_inet6") == 0;
+}
+
+static int is_hidden_root_path(const char *path) {
+    if (path == NULL || path[0] == '\0') return 0;
+    static const char *const exact[] = {
+            "/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su",
+            "/vendor/bin/su", "/data/local/su", "/data/local/bin/su",
+            "/data/local/xbin/su", "/system/app/Superuser.apk",
+            "/cache/magisk.log", "/data/adb/ksud", "/data/adb/magisk",
+            "/data/adb/ksu", "/data/adb/ap", "/data/adb/lspd",
+            "/data/adb/modules", "/data/adb/tricky_store", "/data/adb/teesim",
+            "/dev/.magisk", "/sbin/.magisk"
+    };
+    for (size_t i = 0; i < sizeof(exact) / sizeof(exact[0]); i++) {
+        if (strcmp(path, exact[i]) == 0) return 1;
+    }
+    return strncmp(path, "/data/adb/magisk/", 17) == 0
+            || strncmp(path, "/data/adb/ksu/", 14) == 0
+            || strncmp(path, "/data/adb/ap/", 13) == 0
+            || strncmp(path, "/data/adb/lspd/", 15) == 0
+            || strncmp(path, "/data/adb/modules/", 18) == 0
+            || strncmp(path, "/data/adb/tricky_store/", 23) == 0
+            || strncmp(path, "/data/adb/teesim/", 17) == 0
+            || strncmp(path, "/dev/.magisk/", 13) == 0
+            || strncmp(path, "/sbin/.magisk/", 14) == 0;
 }
 
 static int should_drop(const char *line, size_t len) {
@@ -428,6 +499,58 @@ static int fake_proc_fd(const char *path) {
     return fd;
 }
 
+static int is_cpufreq_max_path(const char *path, int *cpu_idx_out) {
+    if (path == NULL || spoof_cpu_freq_count <= 0) return 0;
+    const char *prefix = "/sys/devices/system/cpu/cpu";
+    size_t plen = strlen(prefix);
+    if (strncmp(path, prefix, plen) != 0) return 0;
+    const char *p = path + plen;
+    if (*p < '0' || *p > '9') return 0;
+    int idx = 0;
+    while (*p >= '0' && *p <= '9') {
+        idx = idx * 10 + (*p - '0');
+        if (idx > 64) return 0;
+        p++;
+    }
+    if (strcmp(p, "/cpufreq/cpuinfo_max_freq") != 0
+            && strcmp(p, "/cpufreq/scaling_max_freq") != 0) {
+        return 0;
+    }
+    if (cpu_idx_out != NULL) *cpu_idx_out = idx;
+    return 1;
+}
+
+static int fake_cpufreq_fd(int cpu_idx) {
+    pthread_mutex_lock(&prop_lock);
+    int cnt = spoof_cpu_freq_count;
+    int freq = 0;
+    if (cnt > 0 && cpu_idx >= 0) {
+        int slot = cpu_idx < cnt ? cpu_idx : (cnt - 1);
+        freq = spoof_cpu_freqs[slot];
+    }
+    pthread_mutex_unlock(&prop_lock);
+    if (freq <= 0) return -1;
+    char buf[32];
+    int len = snprintf(buf, sizeof(buf), "%d\n", freq);
+    if (len <= 0) return -1;
+    int fd = (int) syscall(SYS_memfd_create, "", MFD_CLOEXEC);
+    if (fd < 0) {
+        char *heap_buf = (char *) malloc((size_t) len);
+        if (heap_buf == NULL) return -1;
+        memcpy(heap_buf, buf, (size_t) len);
+        int owns_data = 0;
+        fd = pipe_fallback(heap_buf, (size_t) len, &owns_data);
+        if (!owns_data) free(heap_buf);
+        return fd;
+    }
+    if (write(fd, buf, (size_t) len) != (ssize_t) len) {
+        close(fd);
+        return -1;
+    }
+    lseek(fd, 0, SEEK_SET);
+    return fd;
+}
+
 static int cw_open(const char *path, int flags, ...) {
     mode_t mode = 0;
     if (flags & O_CREAT) {
@@ -440,9 +563,20 @@ static int cw_open(const char *path, int flags, ...) {
         errno = ENOSYS;
         return -1;
     }
-    if ((flags & O_ACCMODE) == O_RDONLY && is_proc_path(path)) {
-        int fd = fake_proc_fd(path);
-        if (fd >= 0) return fd;
+    if (is_hidden_root_path(path)) {
+        errno = ENOENT;
+        return -1;
+    }
+    if ((flags & O_ACCMODE) == O_RDONLY) {
+        int cpu_idx = -1;
+        if (is_cpufreq_max_path(path, &cpu_idx)) {
+            int fd = fake_cpufreq_fd(cpu_idx);
+            if (fd >= 0) return fd;
+        }
+        if (is_proc_path(path)) {
+            int fd = fake_proc_fd(path);
+            if (fd >= 0) return fd;
+        }
     }
     return orig_open(path, flags, mode);
 }
@@ -459,11 +593,46 @@ static int cw_openat(int dirfd, const char *path, int flags, ...) {
         errno = ENOSYS;
         return -1;
     }
-    if ((flags & O_ACCMODE) == O_RDONLY && is_proc_path(path)) {
-        int fd = fake_proc_fd(path);
-        if (fd >= 0) return fd;
+    if (is_hidden_root_path(path)) {
+        errno = ENOENT;
+        return -1;
+    }
+    if ((flags & O_ACCMODE) == O_RDONLY) {
+        int cpu_idx = -1;
+        if (is_cpufreq_max_path(path, &cpu_idx)) {
+            int fd = fake_cpufreq_fd(cpu_idx);
+            if (fd >= 0) return fd;
+        }
+        if (is_proc_path(path)) {
+            int fd = fake_proc_fd(path);
+            if (fd >= 0) return fd;
+        }
     }
     return orig_openat(dirfd, path, flags, mode);
+}
+
+static int cw_fstatat(int dirfd, const char *path, struct stat *st, int flags) {
+    if (is_hidden_root_path(path)) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (orig_fstatat == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return orig_fstatat(dirfd, path, st, flags);
+}
+
+static int cw_faccessat(int dirfd, const char *path, int mode, int flags) {
+    if (is_hidden_root_path(path)) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (orig_faccessat == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return orig_faccessat(dirfd, path, mode, flags);
 }
 
 static FILE *cw_fopen(const char *path, const char *mode) {
@@ -471,10 +640,16 @@ static FILE *cw_fopen(const char *path, const char *mode) {
         errno = ENOSYS;
         return NULL;
     }
-    if (mode != NULL && mode[0] == 'r' && strchr(mode, '+') == NULL
-            && is_proc_path(path)) {
-        int fd = fake_proc_fd(path);
-        if (fd >= 0) return fdopen(fd, mode);
+    if (mode != NULL && mode[0] == 'r' && strchr(mode, '+') == NULL) {
+        int cpu_idx = -1;
+        if (is_cpufreq_max_path(path, &cpu_idx)) {
+            int fd = fake_cpufreq_fd(cpu_idx);
+            if (fd >= 0) return fdopen(fd, mode);
+        }
+        if (is_proc_path(path)) {
+            int fd = fake_proc_fd(path);
+            if (fd >= 0) return fdopen(fd, mode);
+        }
     }
     return orig_fopen(path, mode);
 }
@@ -539,6 +714,47 @@ static void prop_cb_trampoline(void *ctx_ptr, const char *name, const char *valu
         }
     }
     ctx->callback(ctx->cookie, name, value, serial);
+}
+
+static int cw_property_read(const prop_info *pi, char *name, char *value) {
+    if (pi == NULL) return 0;
+    const cw_prop_sentinel *raw = (const cw_prop_sentinel *) pi;
+    if (raw >= prop_sentinels && raw < prop_sentinels + MAX_PROPS) {
+        int idx = (int) (raw - prop_sentinels);
+        int vlen_out = 0;
+        pthread_mutex_lock(&prop_lock);
+        if (idx >= 0 && idx < prop_count && prop_keys[idx] != NULL && prop_values[idx] != NULL) {
+            if (name != NULL) {
+                size_t klen = strlen(prop_keys[idx]);
+                if (klen >= 32) klen = 31;
+                memcpy(name, prop_keys[idx], klen);
+                name[klen] = '\0';
+            }
+            if (value != NULL) {
+                size_t vlen = strlen(prop_values[idx]);
+                if (vlen >= MAX_PROP_VALUE) vlen = MAX_PROP_VALUE - 1;
+                memcpy(value, prop_values[idx], vlen);
+                value[vlen] = '\0';
+                vlen_out = (int) vlen;
+            }
+        }
+        pthread_mutex_unlock(&prop_lock);
+        return vlen_out;
+    }
+    if (orig_property_read == NULL) return 0;
+    char local_name[128];
+    char *name_target = name != NULL ? name : local_name;
+    local_name[0] = '\0';
+    int rc = orig_property_read(pi, name_target, value);
+    if (name_target[0] != '\0' && value != NULL) {
+        char buf[MAX_PROP_VALUE];
+        int n = property_lookup(name_target, buf);
+        if (n >= 0) {
+            memcpy(value, buf, (size_t) n + 1);
+            return n;
+        }
+    }
+    return rc;
 }
 
 static void cw_property_read_callback(const prop_info *pi, prop_read_cb callback, void *cookie) {
@@ -642,6 +858,170 @@ static int cw_getifaddrs(struct ifaddrs **ifap) {
     return rc;
 }
 
+static int cw_getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen) {
+    if (orig_getsockopt == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    int rc = orig_getsockopt(sockfd, level, optname, optval, optlen);
+    if (rc == 0 && level == IPPROTO_TCP && optname == TCP_INFO
+            && optval != NULL && optlen != NULL
+            && *optlen >= (socklen_t) (offsetof(struct tcp_info, tcpi_rttvar) + sizeof(uint32_t))) {
+        struct tcp_info *ti = (struct tcp_info *) optval;
+        /* Local TUN Fake-IP proxies terminate TCP SYN-ACK in <5ms while TLS travels WAN. */
+        if (ti->tcpi_rtt > 0U && ti->tcpi_rtt < 5000U) {
+            struct timespec ts;
+            uint32_t mix = (uint32_t) sockfd * 2654435761U;
+            if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+                mix ^= (uint32_t) (ts.tv_nsec >> 6) ^ (uint32_t) ts.tv_sec;
+            }
+            uint32_t rtt = 44000U + (mix % 24000U); /* 44..68 ms realistic WAN RTT */
+            uint32_t rttvar = (rtt / 4U) + (mix % 2500U);
+            ti->tcpi_rtt = rtt;
+            ti->tcpi_rttvar = rttvar;
+            if (*optlen >= (socklen_t) (offsetof(struct tcp_info, tcpi_advmss) + sizeof(uint32_t))
+                    && (ti->tcpi_advmss > 1460U || ti->tcpi_advmss < 1200U)) {
+                ti->tcpi_advmss = 1440U;
+            }
+#ifdef TCP_INFO
+            if (*optlen >= (socklen_t) (offsetof(struct tcp_info, tcpi_min_rtt) + sizeof(uint32_t))) {
+                ti->tcpi_min_rtt = rtt > 4000U ? (rtt - 3500U) : rtt;
+            }
+#endif
+        }
+    }
+    return rc;
+}
+
+static void strip_kernel_suffix(char *buf, size_t cap) {
+    if (buf == NULL || cap == 0) return;
+    buf[cap - 1] = '\0';
+    static const char *markers[] = {
+            "-ksu", "-kernelsu", "-sukisu", "-lineage", "-magisk", "-apatch", "-dirty",
+    };
+    size_t len = strlen(buf);
+    size_t cut = len;
+    for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
+        size_t mlen = strlen(markers[i]);
+        for (size_t pos = 1; pos + mlen <= len; pos++) {
+            int match = 1;
+            for (size_t k = 0; k < mlen; k++) {
+                char c = buf[pos + k];
+                if (c >= 'A' && c <= 'Z') c = (char) (c + ('a' - 'A'));
+                if (c != markers[i][k]) {
+                    match = 0;
+                    break;
+                }
+            }
+            if (match && pos < cut) {
+                cut = pos;
+                break;
+            }
+        }
+    }
+    if (cut < len) {
+        buf[cut] = '\0';
+    }
+}
+
+static int cw_uname(struct utsname *buf) {
+    if (orig_uname == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    int rc = orig_uname(buf);
+    if (rc == 0 && buf != NULL) {
+        strip_kernel_suffix(buf->release, sizeof(buf->release));
+    }
+    return rc;
+}
+
+static int is_hwui_render_thread(void) {
+    char tname[16];
+    memset(tname, 0, sizeof(tname));
+    if (prctl(PR_GET_NAME, (unsigned long) tname, 0, 0, 0) == 0) {
+        return strcmp(tname, "RenderThread") == 0;
+    }
+    return 0;
+}
+
+static void apply_vk_props_override(cw_vk_props *p) {
+    if (p == NULL || !has_spoofed_vk || is_hwui_render_thread()) return;
+    pthread_mutex_lock(&prop_lock);
+    if (has_spoofed_vk && spoof_vk_name[0] != '\0') {
+        if (spoof_vk_vendor != 0U) p->vendorID = spoof_vk_vendor;
+        if (spoof_vk_device != 0U) p->deviceID = spoof_vk_device;
+        memset(p->deviceName, 0, sizeof(p->deviceName));
+        strncpy(p->deviceName, spoof_vk_name, sizeof(p->deviceName) - 1);
+    }
+    pthread_mutex_unlock(&prop_lock);
+}
+
+static void cw_vkGetPhysicalDeviceProperties(void *physDev, cw_vk_props *p) {
+    vk_get_props_fn fn = real_vk_get_props;
+    if (fn != NULL) fn(physDev, p);
+    apply_vk_props_override(p);
+}
+
+static void cw_vkGetPhysicalDeviceProperties2(void *physDev, cw_vk_props2 *p2) {
+    vk_get_props2_fn fn = real_vk_get_props2;
+    if (fn != NULL) fn(physDev, p2);
+    if (p2 != NULL) apply_vk_props_override(&p2->properties);
+}
+
+static void hook_vulkan_handle(void *handle) {
+    if (handle == NULL || hook_func == NULL || vk_module_hooked) return;
+    vk_module_hooked = 1;
+    /* Do NOT inline-hook vkGetInstanceProcAddr: on Android 15+ ARMv9.2 hardware BTI
+     * (Snapdragon 8 Elite / SCTLR_EL1.BT0=1), libvulkan.so's vkGetInstanceProcAddr is an
+     * 8-byte stub (`bti c; b internal_paciasp`). Inline-hooking it causes Dobby to set the
+     * original pointer directly to the internal `paciasp` (no `bti c`), triggering SIGILL
+     * on RenderThread's first indirect `blr`. Hook only the self-contained 16-byte
+     * vkGetPhysicalDeviceProperties / vkGetPhysicalDeviceProperties2 dispatchers instead. */
+    void *fn_p1 = dlsym(handle, "vkGetPhysicalDeviceProperties");
+    if (fn_p1 != NULL) {
+        hook_func(fn_p1, (void *) cw_vkGetPhysicalDeviceProperties,
+                  (void **) &real_vk_get_props);
+    }
+    void *fn_p2 = dlsym(handle, "vkGetPhysicalDeviceProperties2");
+    if (fn_p2 != NULL) {
+        hook_func(fn_p2, (void *) cw_vkGetPhysicalDeviceProperties2,
+                  (void **) &real_vk_get_props2);
+    }
+}
+
+static const unsigned char *cw_glGetString(unsigned int name) {
+    if (has_spoofed_gles && !is_hwui_render_thread()) {
+        if (name == 0x1F00U && spoof_gl_vendor[0] != '\0') {
+            return (const unsigned char *) spoof_gl_vendor;
+        }
+        if (name == 0x1F01U && spoof_gl_renderer[0] != '\0') {
+            return (const unsigned char *) spoof_gl_renderer;
+        }
+    }
+    gl_get_string_fn fn = real_gl_get_string;
+    return fn != NULL ? fn(name) : NULL;
+}
+
+static void hook_gles_handle(void *handle) {
+    if (handle == NULL || hook_func == NULL || gles_module_hooked) return;
+    gles_module_hooked = 1;
+    void *fn_gl = dlsym(handle, "glGetString");
+    if (fn_gl != NULL) {
+        hook_func(fn_gl, (void *) cw_glGetString, (void **) &real_gl_get_string);
+    }
+}
+
+static void cw_on_module_loaded(const char *name, void *handle) {
+    if (name == NULL || handle == NULL) return;
+    if (!vk_module_hooked && strstr(name, "libvulkan.so") != NULL) {
+        hook_vulkan_handle(handle);
+    }
+    if (!gles_module_hooked && strstr(name, "libGLESv2.so") != NULL) {
+        hook_gles_handle(handle);
+    }
+}
+
 JNIEXPORT void JNICALL
 Java_com_walter_claudewilson_hook_NativeHooks_configure(JNIEnv *env, jclass clazz,
                                                         jobjectArray keys,
@@ -742,6 +1122,96 @@ Java_com_walter_claudewilson_hook_NativeHooks_configureHiddenIfaces(JNIEnv *env,
     pthread_mutex_unlock(&prop_lock);
 }
 
+JNIEXPORT void JNICALL
+Java_com_walter_claudewilson_hook_NativeHooks_configureVulkan(JNIEnv *env, jclass clazz,
+                                                              jint vendorId, jint deviceId,
+                                                              jstring deviceName) {
+    (void) clazz;
+    int should_check_vk = 0;
+    pthread_mutex_lock(&prop_lock);
+    has_spoofed_vk = 0;
+    spoof_vk_vendor = 0U;
+    spoof_vk_device = 0U;
+    memset(spoof_vk_name, 0, sizeof(spoof_vk_name));
+    if (deviceName != NULL && vendorId != 0) {
+        const char *s = (*env)->GetStringUTFChars(env, deviceName, NULL);
+        if (s != NULL && s[0] != '\0') {
+            spoof_vk_vendor = (uint32_t) vendorId;
+            spoof_vk_device = (uint32_t) deviceId;
+            strncpy(spoof_vk_name, s, sizeof(spoof_vk_name) - 1);
+            has_spoofed_vk = 1;
+            should_check_vk = 1;
+        }
+        if (s != NULL) (*env)->ReleaseStringUTFChars(env, deviceName, s);
+    }
+    pthread_mutex_unlock(&prop_lock);
+    if (should_check_vk && !vk_module_hooked) {
+        void *vk_already = dlopen("libvulkan.so", RTLD_NOLOAD);
+        if (vk_already != NULL) {
+            hook_vulkan_handle(vk_already);
+        }
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_walter_claudewilson_hook_NativeHooks_configureGles(JNIEnv *env, jclass clazz,
+                                                            jstring glVendor,
+                                                            jstring glRenderer) {
+    (void) clazz;
+    int should_check_gl = 0;
+    pthread_mutex_lock(&prop_lock);
+    has_spoofed_gles = 0;
+    memset(spoof_gl_vendor, 0, sizeof(spoof_gl_vendor));
+    memset(spoof_gl_renderer, 0, sizeof(spoof_gl_renderer));
+    if (glRenderer != NULL) {
+        const char *sr = (*env)->GetStringUTFChars(env, glRenderer, NULL);
+        if (sr != NULL && sr[0] != '\0') {
+            strncpy(spoof_gl_renderer, sr, sizeof(spoof_gl_renderer) - 1);
+            has_spoofed_gles = 1;
+            should_check_gl = 1;
+        }
+        if (sr != NULL) (*env)->ReleaseStringUTFChars(env, glRenderer, sr);
+    }
+    if (glVendor != NULL) {
+        const char *sv = (*env)->GetStringUTFChars(env, glVendor, NULL);
+        if (sv != NULL && sv[0] != '\0') {
+            strncpy(spoof_gl_vendor, sv, sizeof(spoof_gl_vendor) - 1);
+        }
+        if (sv != NULL) (*env)->ReleaseStringUTFChars(env, glVendor, sv);
+    }
+    pthread_mutex_unlock(&prop_lock);
+    if (should_check_gl && !gles_module_hooked) {
+        void *gl_already = dlopen("libGLESv2.so", RTLD_NOLOAD);
+        if (gl_already != NULL) {
+            hook_gles_handle(gl_already);
+        }
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_walter_claudewilson_hook_NativeHooks_configureCpuFreqs(
+        JNIEnv *env, jclass clazz, jintArray freqs) {
+    (void) clazz;
+    pthread_mutex_lock(&prop_lock);
+    spoof_cpu_freq_count = 0;
+    memset(spoof_cpu_freqs, 0, sizeof(spoof_cpu_freqs));
+    if (freqs != NULL) {
+        jsize n = (*env)->GetArrayLength(env, freqs);
+        if (n > 16) n = 16;
+        if (n > 0) {
+            jint *elems = (*env)->GetIntArrayElements(env, freqs, NULL);
+            if (elems != NULL) {
+                for (jsize i = 0; i < n; i++) {
+                    spoof_cpu_freqs[i] = (int) elems[i];
+                }
+                spoof_cpu_freq_count = (int) n;
+                (*env)->ReleaseIntArrayElements(env, freqs, elems, JNI_ABORT);
+            }
+        }
+    }
+    pthread_mutex_unlock(&prop_lock);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_walter_claudewilson_hook_NativeHooks_ready(JNIEnv *env, jclass clazz) {
     (void) env;
@@ -758,6 +1228,10 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries *entries) {
     if (target != NULL) hook_func(target, (void *) cw_open, (void **) &orig_open);
     target = dlsym(RTLD_DEFAULT, "openat");
     if (target != NULL) hook_func(target, (void *) cw_openat, (void **) &orig_openat);
+    target = dlsym(RTLD_DEFAULT, "fstatat");
+    if (target != NULL) hook_func(target, (void *) cw_fstatat, (void **) &orig_fstatat);
+    target = dlsym(RTLD_DEFAULT, "faccessat");
+    if (target != NULL) hook_func(target, (void *) cw_faccessat, (void **) &orig_faccessat);
     target = dlsym(RTLD_DEFAULT, "fopen");
     if (target != NULL) hook_func(target, (void *) cw_fopen, (void **) &orig_fopen);
     target = dlsym(RTLD_DEFAULT, "__system_property_get");
@@ -766,6 +1240,9 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries *entries) {
     target = dlsym(RTLD_DEFAULT, "__system_property_find");
     if (target != NULL) hook_func(target, (void *) cw_property_find,
                                   (void **) &orig_property_find);
+    target = dlsym(RTLD_DEFAULT, "__system_property_read");
+    if (target != NULL) hook_func(target, (void *) cw_property_read,
+                                  (void **) &orig_property_read);
     target = dlsym(RTLD_DEFAULT, "__system_property_read_callback");
     if (target != NULL) hook_func(target, (void *) cw_property_read_callback,
                                   (void **) &orig_property_read_callback);
@@ -775,5 +1252,15 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries *entries) {
     target = dlsym(RTLD_DEFAULT, "getifaddrs");
     if (target != NULL) hook_func(target, (void *) cw_getifaddrs,
                                   (void **) &orig_getifaddrs);
-    return NULL;
+    target = dlsym(RTLD_DEFAULT, "getsockopt");
+    if (target != NULL) hook_func(target, (void *) cw_getsockopt,
+                                  (void **) &orig_getsockopt);
+    target = dlsym(RTLD_DEFAULT, "uname");
+    if (target != NULL) hook_func(target, (void *) cw_uname,
+                                  (void **) &orig_uname);
+    /* NEVER call dlopen() inside native_init(): Vector/LSPosed holds its non-recursive
+     * dlopen hook mutex while invoking native_init(), so re-entering dlopen() deadlocks
+     * the target main thread on startup. Already-loaded libvulkan.so is hooked later in
+     * NativeHooks.configureVulkan() after System.loadLibrary() returns. */
+    return cw_on_module_loaded;
 }

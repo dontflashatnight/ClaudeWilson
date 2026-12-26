@@ -71,8 +71,14 @@ public final class ChatGptChecklist {
         out.add(spec("sdk.datadog.play_country", IDENTITY,
                 "cache/datadog-*/logs-v2/*", NO, "rerun-target", false, false, null,
                 CheckItem.Coverage.NO_RECORD));
+        out.add(spec("sdk.revenuecat.storefront", IDENTITY,
+                "shared_prefs/com_revenuecat_purchases_preferences.xml", YES,
+                "reset-local-identity", false, false, null));
+        out.add(spec("sdk.block_store_attempt", IDENTITY,
+                "no_backup/last_logged_out_auth_block_store_attempt_v1", YES,
+                "reset-local-identity", false, false, null));
         out.add(spec("sdk.firebase.fid", IDENTITY,
-                "files/PersistedInstallation.*.json", BOUNDARY, "cannot-change",
+                "no_backup/PersistedInstallation.*.json", BOUNDARY, "cannot-change",
                 true, false, null));
         out.add(spec("sdk.firebase.country", IDENTITY,
                 "databases/com.google.android.datatransport.events", NO, "rerun-target",
@@ -117,19 +123,22 @@ public final class ChatGptChecklist {
                 BOUNDARY, "cannot-change", true, false, "not-local"));
         out.add(spec("integrity.boot", INTEGRITY,
                 "ro.boot.flash.locked / verifiedbootstate / vbmeta.device_state",
-                NO, "cannot-change", true, false, null));
+                NO, "hook-payload", false, false, null));
         out.add(spec("integrity.selinux", INTEGRITY,
-                "selinuxfs / getenforce", NO, "cannot-change", true, false, null));
+                "selinuxfs / getenforce", NO, "cannot-change", false, false, null));
         out.add(spec("integrity.strongbox", INTEGRITY,
                 "PackageManager FEATURE_STRONGBOX_KEYSTORE",
-                NO, "cannot-change", true, false, null));
+                NO, "cannot-change", false, false, null));
         out.add(spec("integrity.attestation", INTEGRITY,
                 "AndroidKeyStore hardware attestation",
-                NO, "cannot-change", true, false, null));
+                NO, "keystore-module", false, false, null));
         out.add(spec("integrity.play_store", INTEGRITY, "PackageManager com.android.vending",
-                BOUNDARY, "cannot-change", true, false, null));
+                NO, "cannot-change", false, false, null));
         out.add(spec("integrity.codex_key", INTEGRITY, "Keystore/Codex device key",
                 BOUNDARY, "cannot-change", true, false, "not-local"));
+        out.add(spec("integrity.keystore_module", INTEGRITY,
+                "keystore2 module (TEESimulator / TrickyStore / OhMyKeymint) + keybox",
+                NO, "cannot-change", false, false, null));
 
         out.add(spec("transport.cfuvid", TRANSPORT,
                 "files/network/shared-cookies/global_cookie_storage.json",
@@ -189,6 +198,21 @@ public final class ChatGptChecklist {
         out.add(spec("target.ipv6_spoof", TARGET,
                 "target self-check spoofed IPv6 address from hook",
                 NO, "hook-payload", false, false, null));
+        out.add(spec("target.widevine", TARGET,
+                "MediaDrm deviceUniqueId / securityLevel / HDCP",
+                NO, "hook-payload", false, false, null));
+        out.add(spec("target.wifi_caps", TARGET,
+                "WifiManager isWapiSupported / 14 capability gates",
+                NO, "hook-payload", false, false, null));
+        out.add(spec("target.ime_usb", TARGET,
+                "InputMethodManager allowlist + UsbManager empty",
+                NO, "hook-payload", false, false, null));
+        out.add(spec("target.hw_ext", TARGET,
+                "Build/Vulkan/CPU/SoC/uname cross-layer alignment + SIM mode",
+                NO, "hook-payload", false, false, null));
+        out.add(spec("target.active_shields", TARGET,
+                "Bodyguard GREASE QUIC UDP / loopback / TCP RTT / cmd / Chrome companion",
+                NO, "hook-payload", false, false, null));
         out.add(spec("target.data.country_hint", TARGET,
                 "files/datastore/global_phone_country_codes.json",
                 YES, "edit-target-data", false, false, null));
@@ -218,41 +242,41 @@ public final class ChatGptChecklist {
         out.add(spec("system.build", SYSTEM, "Build.MODEL + Build.FINGERPRINT",
                 NO, "cannot-change", false, false, null));
         out.add(spec("permission.location.fine", PERMISSION,
-                "manifest + PackageManager + appops", NO, "cannot-change", true, false, null));
+                "manifest + PackageManager + appops", NO, "cannot-change", false, false, null));
         out.add(spec("permission.location.coarse", PERMISSION,
-                "manifest + PackageManager + appops", NO, "cannot-change", true, false, null));
+                "manifest + PackageManager + appops", NO, "cannot-change", false, false, null));
         out.add(spec("permission.location.background", PERMISSION,
-                "manifest ACCESS_BACKGROUND_LOCATION", NO, "cannot-change", true, false, null));
+                "manifest ACCESS_BACKGROUND_LOCATION", NO, "cannot-change", false, false, null));
         out.add(spec("permission.calendar", PERMISSION,
-                "manifest READ/WRITE_CALENDAR", NO, "cannot-change", true, false, null));
+                "manifest READ/WRITE_CALENDAR", NO, "cannot-change", false, false, null));
         out.add(spec("permission.microphone", PERMISSION,
-                "manifest RECORD_AUDIO", NO, "cannot-change", true, false, null));
+                "manifest RECORD_AUDIO", NO, "cannot-change", false, false, null));
         out.add(spec("permission.health", PERMISSION,
-                "manifest android.permission.health.*", NO, "cannot-change", true, false, null));
+                "manifest android.permission.health.*", NO, "cannot-change", false, false, null));
         out.add(spec("permission.screen_capture", PERMISSION,
-                "manifest DETECT_SCREEN_CAPTURE", NO, "cannot-change", true, false, null));
+                "manifest DETECT_SCREEN_CAPTURE", NO, "cannot-change", false, false, null));
         out.add(spec("permission.wifi", PERMISSION,
-                "manifest NEARBY_WIFI_DEVICES", NO, "cannot-change", true, false, null));
+                "manifest NEARBY_WIFI_DEVICES", NO, "cannot-change", false, false, null));
         out.add(spec("permission.bluetooth_scan", PERMISSION,
-                "manifest BLUETOOTH_SCAN", NO, "cannot-change", true, false, null));
+                "manifest BLUETOOTH_SCAN", NO, "cannot-change", false, false, null));
         out.add(spec("permission.bluetooth_connect", PERMISSION,
-                "manifest BLUETOOTH_CONNECT", NO, "cannot-change", true, false, null));
+                "manifest BLUETOOTH_CONNECT", NO, "cannot-change", false, false, null));
         out.add(spec("permission.activity_recognition", PERMISSION,
-                "manifest ACTIVITY_RECOGNITION", NO, "cannot-change", true, false, null));
+                "manifest ACTIVITY_RECOGNITION", NO, "cannot-change", false, false, null));
         out.add(spec("permission.body_sensors", PERMISSION,
-                "manifest BODY_SENSORS", NO, "cannot-change", true, false, null));
+                "manifest BODY_SENSORS", NO, "cannot-change", false, false, null));
         out.add(spec("location.mode", LOCATION,
                 "Settings.Secure location_mode", NO, "cannot-change", false, false, null));
         out.add(spec("location.provider", LOCATION,
                 "Settings.Secure location_providers_allowed", NO, "cannot-change", false, false,
                 null));
         out.add(spec("location.appops", LOCATION,
-                "cmd appops get <pkg> FINE/COARSE_LOCATION", NO, "cannot-change", true, false,
+                "cmd appops get <pkg> FINE/COARSE_LOCATION", NO, "cannot-change", false, false,
                 null));
         out.add(spec("location.mock", LOCATION,
-                "cmd appops get <pkg> MOCK_LOCATION", NO, "cannot-change", true, false, null));
+                "cmd appops get <pkg> MOCK_LOCATION", NO, "cannot-change", false, false, null));
         out.add(spec("location.last_request", LOCATION,
-                "target hookcheck location_served/location_last", NO, "cannot-change", true,
+                "target hookcheck location_served/location_last", NO, "hook-payload", false,
                 false, null));
         return Collections.unmodifiableList(out);
     }
@@ -346,6 +370,10 @@ public final class ChatGptChecklist {
         out.add(value(item("sdk.datadog.anonymous"), data.get("datadog_anonymous")));
         out.add(value(item("sdk.datadog.play_country"),
                 data.get("datadog_play_country")));
+        out.add(value(item("sdk.revenuecat.storefront"),
+                data.get("revenuecat_storefront")));
+        out.add(value(item("sdk.block_store_attempt"),
+                data.get("block_store_attempt")));
         out.add(storedValue(item("sdk.firebase.fid"), data, "firebase_fid"));
         out.add(storedValue(item("sdk.firebase.country"), data, "firebase_country"));
         out.add(storedValue(item("sdk.firebase.locale"), data, "firebase_locale"));
@@ -375,6 +403,7 @@ public final class ChatGptChecklist {
                         ? (snapshot.platform().playStorePresent() ? "present" : "absent")
                         : null));
         out.add(value(item("integrity.codex_key"), "not-local"));
+        out.add(ClaudeChecklist.keystoreModuleItem(item("integrity.keystore_module"), data, snapshot));
 
         out.add(value(item("transport.cfuvid"), data.get("cfuvid")));
         out.add(value(item("transport.cflb"), data.get("cflb")));
@@ -410,12 +439,20 @@ public final class ChatGptChecklist {
         }
         out.add(next(item("target.build_parts"), buildParts(hook), partsPreview, live));
         out.add(hook(item("target.sdk"), ClaudeChecklist.targetSdk(hook), live));
-        out.add(hook(item("target.su"), su(hook), live));
-        out.add(networkView(item("target.network_view"), hook, live));
-        out.add(hook(item("target.network_addresses"),
+        boolean payloadActive = "true".equalsIgnoreCase(data.get("payload_active"));
+        out.add(ClaudeChecklist.hookOrEffective(item("target.su"), su(hook), live,
+                payloadActive ? "file=hidden,os=hidden,system=hidden" : null, null));
+        out.add(ClaudeChecklist.networkView(item("target.network_view"), hook, data, snapshot, live));
+        out.add(ClaudeChecklist.hookOrEffective(item("target.network_addresses"),
                 ClaudeChecklist.mergeNetAddresses(hook.get("iface_ips"), hook.get("link_addrs")),
-                live));
-        out.add(hook(item("target.ipv6_spoof"), hook.get("ipv6_spoof"), live));
+                live, payloadActive ? ClaudeChecklist.effectiveNetAddresses(data, snapshot) : null, null));
+        out.add(ClaudeChecklist.hookOrEffective(item("target.ipv6_spoof"), hook.get("ipv6_spoof"),
+                live, payloadActive ? ClaudeChecklist.effectiveIpv6Spoof(data) : null, null));
+        out.add(value(item("target.widevine"), data.get("target_widevine")));
+        out.add(value(item("target.wifi_caps"), data.get("target_wifi_caps")));
+        out.add(value(item("target.ime_usb"), data.get("target_ime_usb")));
+        out.add(value(item("target.hw_ext"), data.get("target_hw_ext")));
+        out.add(value(item("target.active_shields"), data.get("target_active_shields")));
         out.add(value(item("target.data.country_hint"), data.get("country_hint")));
 
         out.add(value(item("system.locale"), text(snapshot.prop("persist.sys.locale"))));
@@ -462,7 +499,7 @@ public final class ChatGptChecklist {
         out.add(value(item("location.provider"), locationProviders(snapshot)));
         out.add(value(item("location.appops"), locationAppOps(snapshot)));
         out.add(value(item("location.mock"), locationMock(snapshot)));
-        out.add(lastRequest(item("location.last_request"), hook, live));
+        out.add(ClaudeChecklist.lastRequest(item("location.last_request"), hook, data, live));
         return RiskModel.evaluate(out, constraints());
     }
 

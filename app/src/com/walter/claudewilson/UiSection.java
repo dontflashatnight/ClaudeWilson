@@ -203,6 +203,61 @@ abstract class UiSection extends ContextWrapper {
      * Row label with only the status mark coloured. Colouring the whole label made a neutral row
      * look like a warning next to a failing one; the label itself stays one calm grey.
      */
+    /**
+     * Styles a bottom-anchored {@link android.app.Dialog} edge-to-edge on Android 11-15 so its
+     * opaque dark surface extends seamlessly behind the gesture navigation bar with zero bleed-through.
+     */
+    static void styleBottomSheetWindow(Context ctx, android.view.Window w, View content,
+                                       int fillColor, int strokeColor, int radiusDp,
+                                       float maxHeightRatio) {
+        if (w == null || content == null) {
+            return;
+        }
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fillColor);
+        float r = dp(ctx, radiusDp);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        bg.setStroke(dp(ctx, 1), strokeColor);
+        content.setBackground(bg);
+
+        final int baseL = content.getPaddingLeft();
+        final int baseT = content.getPaddingTop();
+        final int baseR = content.getPaddingRight();
+        final int baseB = content.getPaddingBottom();
+
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        w.getDecorView().setPadding(0, 0, 0, 0);
+        w.setDimAmount(0.70f);
+        w.setGravity(Gravity.BOTTOM);
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            android.view.WindowManager.LayoutParams attrs = w.getAttributes();
+            attrs.setFitInsetsTypes(0);
+            w.setAttributes(attrs);
+            content.setOnApplyWindowInsetsListener((v, insets) -> {
+                int navBot = insets.getInsets(
+                        android.view.WindowInsets.Type.navigationBars()
+                                | android.view.WindowInsets.Type.ime()).bottom;
+                v.setPadding(baseL, baseT, baseR, baseB + navBot);
+                return insets;
+            });
+            content.requestApplyInsets();
+        }
+        w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (maxHeightRatio > 0f) {
+            final int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * maxHeightRatio);
+            content.addOnLayoutChangeListener((v, l, t, ri, b, ol, ot, ori, ob) -> {
+                if (b - t > maxH) {
+                    w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, maxH);
+                }
+            });
+        }
+    }
+
     private static android.text.SpannableString marked(String mark, String label, int markColor) {
         android.text.SpannableString s =
                 new android.text.SpannableString(mark + " " + label);

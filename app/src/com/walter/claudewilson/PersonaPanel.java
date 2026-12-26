@@ -19,6 +19,8 @@ final class PersonaPanel extends UiSection {
         void reapplyCurrent();
         boolean isApplyBusy();
         boolean isReverting();
+        void openKeyboxImport();
+        void onKeystoreSynced();
     }
 
     private static volatile String expandedDrawer;
@@ -473,8 +475,10 @@ final class PersonaPanel extends UiSection {
         final boolean locationOn = hasPersona && persona.location(user);
         final long profileSeed = hasPersona
                 ? profileSeedFor(user, baseDevice, crossSeed, r.iso) : 0L;
-        String[] dv = hasPersona
-                ? resolveDeviceRow(user, baseDevice, crossSeed, profileSeed, r) : null;
+        String[] dv = !hasPersona ? null
+                : hasDevOvr
+                ? resolveDeviceRow(user, baseDevice, crossSeed, profileSeed, r)
+                : PersonaSalt.nativePassthroughDeviceRow(baseDevice);
         final boolean wifiOn = persona.wifiEnabled(user);
         final long wifiSalt = persona.wifiSalt(user);
         final String wifiCustomSsid = persona.wifiCustomSsid(user);
@@ -740,7 +744,10 @@ final class PersonaPanel extends UiSection {
         String v6MobilePayloadPfx = v6Pair[1];
         if (hasPersona) {
             String aidVal = aidOverride != null ? aidOverride : liveAidText;
-            String dispId = dv[9] + "." + dv[10];
+            long installTsVal = persona.installTimeMs(user, target.id());
+            String dispId = devTarget
+                    ? dv[9] + "." + dv[10]
+                    : originalOr("ro.build.display.id", dv[9] + "." + dv[10]);
             int hostSdkFull = hostSdkIntFull();
             String[] soc = com.walter.claudewilson.model.PersonaSynth.socFor(
                     dv[1], dv[3], dv[4], dv[6], dv[7]);
@@ -757,6 +764,7 @@ final class PersonaPanel extends UiSection {
                 + ",\"simCarrierId\":"
                 + com.walter.claudewilson.model.PersonaEditRules.carrierIdFor(effSimOp, effSimCar)
                 + ",\"androidId\":" + q(aidVal)
+                + (installTsVal > 0L ? ",\"installTimeMs\":" + installTsVal : "")
                 + (applyLocale != null
                         ? ",\"locale\":" + q(applyLocale) : "")
                 + (applyZone != null
@@ -1241,19 +1249,32 @@ final class PersonaPanel extends UiSection {
                 hasPersona && hookChannel ? 1 : -1, false, false, null);
 
         // ---- GROUP 3: DEVICE & IPV6 ----
+        com.walter.claudewilson.model.CheckItem kmItem = modelItem("integrity.keystore_module");
+        final String kmRaw = kmItem != null && kmItem.isRead() ? kmItem.value() : "";
+        final String kmDiag = com.walter.claudewilson.model.KeyboxValidator.diagnoseModuleStatus(
+                kmRaw, devTarget);
+        boolean kmAlert = devTarget && (com.walter.claudewilson.model.KeyboxValidator.DIAG_KEYBOX_EXPIRED.equals(kmDiag)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(kmDiag)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_KEYBOX_MISSING.equals(kmDiag)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_MODULE_MISSING.equals(kmDiag)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_TIER2_MISMATCH.equals(kmDiag));
         boolean devHookOnly = devTarget && persona.deviceHookOnly(user);
-        String modelActual = devHookOnly
+        String modelActualBase = devHookOnly
                 ? dv[3] + " · " + Lang.t("Hook", "Hook", "Hook")
                 : liveModel;
-        int modelStatus = !hasPersona ? -1
+        String modelActual = kmAlert
+                ? modelActualBase + " · " + Lang.t("证明异常", "Key alert", "証明異常")
+                : modelActualBase;
+        int modelStatus = kmAlert ? -2
+                : !hasPersona ? -1
                 : devHookOnly ? (targetLive ? 1 : -3)
                 : comparison(devTarget ? dv[3] : liveModel, liveModel);
-        Runnable openDev = !hasPersona ? null : () -> runRootGated(
+        Runnable openDev = () -> runRootGated(
                 Lang.t("机型与区域标记覆写需要系统级权限（root）", "Device/CSC override needs root"),
                 this::openDeviceCscSheet);
         addField(devFields, Lang.t("机型", "model", "機種"),
                 devTarget ? dv[3] : liveModel, modelActual, modelStatus,
-                hasPersona, true, openDev);
+                true, true, openDev);
 
         String liveFp = val(DeviceSignals.getprop("ro.build.fingerprint"));
         String fpExpected = devTarget ? shortFp(dv[8]) : shortFp(liveFp);
@@ -2217,6 +2238,9 @@ final class PersonaPanel extends UiSection {
                     out = rootActions.publish(target, json);
                     if (!RootShell.failed(out)) {
                         persona.markInjected(user, sig);
+                        if (rotateIpv6 && RootShell.rootReady()) {
+                            rootActions.forceStopCompanionBrowsers();
+                        }
                     } else {
                         restoreIpv6State(user, prevPrefix, prevMobPrefix, prevIso, prevCar);
                     }
@@ -2257,16 +2281,73 @@ final class PersonaPanel extends UiSection {
     }
 
     /**
-     * Rotates the active space's ANDROID_ID (and thus derived AdvertisingId &amp; AppSetId)
-     * after a destructive target data clean / identity reset, republishing the active payload.
+     * Full banned-account rebirth rotation: rotates ANDROID_ID, space_seed, device seed, Wi-Fi
+     * salt, BLE salt, clears build/profile pins, rotates IPv6 prefix, records prior egress IP for
+     * collision warnings, and republishes the active payload.
      */
     void rotateIdentityForAccountSwitch(Runnable after) {
         String user = currentUser.get();
         if (user == null || !com.walter.claudewilson.model.ShellQuote.numeric(user)) {
             user = "0";
         }
-        persona.rotateAndroidId(user);
+        persona.rotateAllSpaceSeedsForRebirth(user);
+        String tid = Targets.current().id();
+        String curIp = NetworkPanel.lastEgressIp();
+        String prevIp = NetworkPanel.previousEgressIp(getApplicationContext());
+        String existingTainted = persona.lastResetEgressIp(tid);
+        String preDiskIp = DataCleanPanel.consumePreCleanTargetIp(tid);
+        String taintedIp = com.walter.claudewilson.model.PlaybookPolicy.resolveTaintedIpOnClean(
+                curIp, prevIp, existingTainted, preDiskIp);
+        if (!taintedIp.isEmpty()) {
+            persona.recordResetEgressIp(tid, taintedIp);
+        }
         if (RegionSelection.regionIdx >= 0 && Targets.current().hooksEnabled()) {
+            publishPersona(true, after);
+        } else if (after != null) {
+            after.run();
+        }
+        if (RootShell.rootReady()) {
+            new Thread(rootActions::forceStopCompanionBrowsers, "companion-refresh").start();
+        }
+    }
+
+    /**
+     * Re-aligns live UI, published hook payloads (primary + companion), TrickyStore state, and
+     * IP guard expected ISO after a full snapshot restore rewrote the account-bound identity layer.
+     */
+    void reloadRestoredPersona(Runnable after) {
+        String user = currentUser.get();
+        if (user == null || !com.walter.claudewilson.model.ShellQuote.numeric(user)) {
+            user = "0";
+        }
+        String iso = persona.regionIso(user);
+        if (iso != null && !iso.isEmpty()) {
+            for (int i = 0; i < Regions.ALL.size(); i++) {
+                if (iso.equalsIgnoreCase(Regions.ALL.get(i).iso)) {
+                    regionIdx = i;
+                    String z = persona.regionZone(user);
+                    String l = persona.regionLocale(user);
+                    if (z != null && !z.isEmpty()) {
+                        applyZone = z;
+                    }
+                    if (l != null && !l.isEmpty()) {
+                        applyLocale = l;
+                    }
+                    break;
+                }
+            }
+        }
+        memoRadioKey = null;
+        if (persona.hasDeviceOverride(user)) {
+            String[] dv = deviceValues(user);
+            if (dv != null) {
+                TrickyStoreSync.syncAsync(dv, actions != null ? actions::onKeystoreSynced : null);
+            }
+        } else {
+            TrickyStoreSync.restoreAsync(actions != null ? actions::onKeystoreSynced : null);
+        }
+        repaintSelf();
+        if (regionIdx >= 0 && Targets.current().hooksEnabled()) {
             publishPersona(false, after);
         } else if (after != null) {
             after.run();
@@ -2530,11 +2611,15 @@ final class PersonaPanel extends UiSection {
         final String aid = persona.aid(user);
         final String[] hw = Regions.hwTag();
         final java.util.List<PersonaEditSheets.CscOption> cscOpts = buildCscOptions(region, hw[0]);
+        final String kmRaw = currentKeystoreModuleRaw();
         PersonaEditSheets.showDeviceCscSheet(
                 this, region, devices(), selfDevice(),
                 persona.device(user), persona.hasDeviceOverride(user),
                 persona.deviceHookOnly(user), persona.customDevice(user),
                 cscOpts, hw[0],
+                kmRaw,
+                selectedSpoofed -> KeyboxSheets.show(this, kmRaw, selectedSpoofed,
+                        actions != null ? actions::openKeyboxImport : null),
                 new PersonaEditSheets.DeviceCallback() {
                     @Override public void onSelectPreset(int presetIndex, boolean hookOnly) {
                         boolean wasSystem = persona.hasDeviceOverride(user)
@@ -2548,8 +2633,11 @@ final class PersonaPanel extends UiSection {
                             persona.clearBuildPins(user);
                         }
                         if (presetIndex == 0) {
+                            persona.clearBuildPins(user);
                             persona.clearDeviceOverride(user);
                             persona.put(user, 0, aid, seed);
+                            TrickyStoreSync.restoreAsync(
+                                    actions != null ? actions::onKeystoreSynced : null);
                             repaintSelf();
                             if (wasSystem) {
                                 syncSystemThenPublish(null, region, PersonaPanel.this::rebootZygote);
@@ -2568,6 +2656,9 @@ final class PersonaPanel extends UiSection {
                         persona.markDeviceOverride(user);
                         persona.putDeviceHookOnly(user, hookOnly);
                         persona.put(user, presetIndex, aid, seed);
+                        TrickyStoreSync.syncAsync(dv,
+                                actions != null ? actions::onKeystoreSynced : null);
+                        warnIfKeyboxUnhealthy(dv);
                         repaintSelf();
                         if (hookOnly) {
                             publishCurrent();
@@ -2587,6 +2678,9 @@ final class PersonaPanel extends UiSection {
                         String[] dv = resolveDeviceRow(user, customRow, crossSeed, pSeed, region);
                         persona.putCustom(user, customRow, aid, seed);
                         persona.putDeviceHookOnly(user, hookOnly);
+                        TrickyStoreSync.syncAsync(dv,
+                                actions != null ? actions::onKeystoreSynced : null);
+                        warnIfKeyboxUnhealthy(dv);
                         repaintSelf();
                         if (hookOnly) {
                             publishCurrent();
@@ -2788,19 +2882,27 @@ final class PersonaPanel extends UiSection {
         if (context == null || target == null) {
             return 0;
         }
+        int best = 0;
         try {
             android.content.pm.PackageManager pm = context.getPackageManager();
-            if (pm.checkPermission("android.permission.ACCESS_FINE_LOCATION",
-                    target.packageName()) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                return 2;
+            java.util.List<String> pkgs = new java.util.ArrayList<String>();
+            pkgs.add(target.packageName());
+            for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+                pkgs.add(comp.packageName());
             }
-            if (pm.checkPermission("android.permission.ACCESS_COARSE_LOCATION",
-                    target.packageName()) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                return 1;
+            for (String p : pkgs) {
+                if (pm.checkPermission("android.permission.ACCESS_FINE_LOCATION", p)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    return 2;
+                }
+                if (pm.checkPermission("android.permission.ACCESS_COARSE_LOCATION", p)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    best = Math.max(best, 1);
+                }
             }
         } catch (Throwable ignored) {
         }
-        return 0;
+        return best;
     }
 
     /**
@@ -3029,6 +3131,86 @@ final class PersonaPanel extends UiSection {
         return nativeRestrictedEnv;
     }
 
+    private void warnIfKeyboxUnhealthy(String[] candDv) {
+        com.walter.claudewilson.model.CheckItem kmItem = modelItem("integrity.keystore_module");
+        String code = (kmItem != null && kmItem.isRead())
+                ? com.walter.claudewilson.model.KeyboxValidator.diagnoseModuleStatus(
+                        kmItem.value(), true)
+                : "";
+        String[] host = selfDevice();
+        com.walter.claudewilson.model.PersonaSynth.ModelSpoofCoherence coh =
+                candDv != null && candDv.length >= 12
+                        ? com.walter.claudewilson.model.PersonaSynth.evaluateModelSpoofCoherence(
+                                host[2], host[3], android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : "",
+                                android.os.Build.VERSION.SDK_INT,
+                                candDv[2], candDv[3], candDv.length > 14 ? candDv[14] : "",
+                                candDv[11], code)
+                        : null;
+        if (com.walter.claudewilson.model.KeyboxValidator.DIAG_KEYBOX_EXPIRED.equals(code)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(code)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_KEYBOX_MISSING.equals(code)) {
+            String extra = (coh != null && coh.crossSoc)
+                    ? Lang.t("（且跨芯片 " + coh.hostSocFamily + "->" + coh.candSocFamily + "，建议优先原机态）",
+                            " (cross-SoC " + coh.hostSocFamily + "->" + coh.candSocFamily + "; native recommended)")
+                    : "";
+            android.widget.Toast.makeText(this,
+                    Lang.t("机型已改写，但当前硬件证明 Key 失效——请点「硬件证明 Key」导入新 keybox.xml" + extra,
+                            "Model updated, but attestation keybox is invalid — tap Attestation key to import" + extra),
+                    android.widget.Toast.LENGTH_LONG).show();
+        } else if (com.walter.claudewilson.model.KeyboxValidator.DIAG_MODULE_MISSING.equals(code)) {
+            android.widget.Toast.makeText(this,
+                    Lang.t("机型已改写，但尚未安装底层重签模块（TEESimulator / TrickyStore），硬件证明仍上报原机型号",
+                            "Model updated, but no Keystore2 attest module installed; hardware attestation still reports native model"),
+                    android.widget.Toast.LENGTH_LONG).show();
+        } else if (coh != null && coh.crossSoc) {
+            android.widget.Toast.makeText(this,
+                    Lang.t("已跨芯片改机型（" + coh.hostSocFamily + "->" + coh.candSocFamily
+                                    + "）：Vulkan/GLES/WebGL/CPU 已同步，物理屏/内存仍为真机",
+                            "Cross-SoC spoof (" + coh.hostSocFamily + "->" + coh.candSocFamily
+                                    + "): Vulkan/GLES/WebGL/CPU aligned; physical display/RAM remain host"),
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * Synchronizes Keystore2 attestation modules ({@code TrickyStore} / {@code TEESimulator})
+     * to the currently active target space on target switch: restores native passthrough if the
+     * active target is native, or syncs the active target's spoofed model + scoped package group.
+     */
+    void syncKeystoreForActiveTargetAsync() {
+        if (!RootShell.rootReady() || persona == null) return;
+        String user = currentUser == null ? "0" : currentUser.get();
+        if (persona.hasDeviceOverride(user)) {
+            new Thread(this::resyncKeystoreIfSpoofedSync, "tricky-target-sync").start();
+        } else {
+            TrickyStoreSync.restoreAsync(null);
+        }
+    }
+
+    boolean isCurrentModelSpoofed() {
+        String user = currentUser == null ? "0" : currentUser.get();
+        boolean hasPersona = regionIdx >= 0 && regionIdx < Regions.ALL.size();
+        return hasPersona && persona != null && persona.hasDeviceOverride(user);
+    }
+
+    void resyncKeystoreIfSpoofedSync() {
+        String user = currentUser == null ? "0" : currentUser.get();
+        if (persona == null || !persona.hasDeviceOverride(user)) return;
+        Regions.R region = regionIdx >= 0 && regionIdx < Regions.ALL.size()
+                ? Regions.ALL.get(regionIdx) : null;
+        int ver = persona.saltVersion(user);
+        long seed = persona.seed(user);
+        long crossSeed = PersonaSalt.deviceCrossSeed(ver,
+                ver <= PersonaSalt.SALT_V1 ? 0L : persona.spaceSeed(user), seed);
+        String[] custom = persona.customDevice(user);
+        String[] baseRow = custom != null ? custom : deviceAt(persona.device(user));
+        if (baseRow == null) return;
+        long pSeed = profileSeedFor(user, baseRow, crossSeed,
+                region != null ? region.iso : null);
+        String[] dv = resolveDeviceRow(user, baseRow, crossSeed, pSeed, region);
+        TrickyStoreSync.syncSync(dv);
+    }
+
     boolean domesticHostUnspoofed() {
         String user = currentUser == null ? "0" : currentUser.get();
         boolean hasPersona = regionIdx >= 0 && regionIdx < Regions.ALL.size();
@@ -3046,6 +3228,23 @@ final class PersonaPanel extends UiSection {
     String hostModelLabel() {
         String[] host = selfDevice();
         return host[3] != null ? host[3] : "";
+    }
+
+    String currentKeystoreModuleRaw() {
+        com.walter.claudewilson.model.CheckItem kmItem = modelItem("integrity.keystore_module");
+        return kmItem != null && kmItem.isRead() ? kmItem.value() : "";
+    }
+
+    boolean isKeyboxHealthyForCurrentModel() {
+        String raw = currentKeystoreModuleRaw();
+        String code = com.walter.claudewilson.model.KeyboxValidator.diagnoseModuleStatus(
+                raw, isCurrentModelSpoofed());
+        return com.walter.claudewilson.model.KeyboxValidator.DIAG_READY.equals(code)
+                || com.walter.claudewilson.model.KeyboxValidator.DIAG_NATIVE_TEE_DIRECT.equals(code);
+    }
+
+    String lastResetEgressIp(String targetId) {
+        return persona == null ? "" : persona.lastResetEgressIp(targetId);
     }
 
     void openDeviceSheet() {

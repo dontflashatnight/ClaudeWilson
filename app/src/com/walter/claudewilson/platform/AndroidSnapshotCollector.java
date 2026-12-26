@@ -145,18 +145,33 @@ public final class AndroidSnapshotCollector {
                             boolean mirrorVpn, TargetEvidence targetEvidence,
                             com.walter.claudewilson.model.PermissionFacts permissions,
                             com.walter.claudewilson.model.LocationFacts location) {
+        return collect(context, targetPackage, accounts, accountsReadable, fast, mirrorVpn,
+                targetEvidence, permissions, location, "");
+    }
+
+    public Snapshot collect(Context context, String targetPackage,
+                            List<Account> accounts, boolean accountsReadable, boolean fast,
+                            boolean mirrorVpn, TargetEvidence targetEvidence,
+                            com.walter.claudewilson.model.PermissionFacts permissions,
+                            com.walter.claudewilson.model.LocationFacts location,
+                            String rootSelinux) {
         Context app = context.getApplicationContext();
         Tables tables = TablesLoader.load(app);
         Snapshot base = fast ? cached : null;
         boolean reuse = base != null;
 
         Map<String, Text> props = collectProps();
+        Text selinux = selinuxEnforce();
+        if ((!selinux.isReadable() || selinux.isEmpty())
+                && rootSelinux != null && !rootSelinux.trim().isEmpty()) {
+            selinux = Text.of(rootSelinux.trim());
+        }
         Snapshot.Builder builder = Snapshot.builder()
                 .capturedAt(System.currentTimeMillis())
                 .tables(tables)
                 .buildValues(collectBuild(props))
                 .sim(simValues(app))
-                .selinuxEnforce(selinuxEnforce())
+                .selinuxEnforce(selinux)
                 .androidId(androidId(app))
                 .platform(reuse ? base.platform() : collectPlatform(app))
                 .tls(reuse ? base.tls() : collectTls())
@@ -637,18 +652,44 @@ public final class AndroidSnapshotCollector {
             // when the root channel can read it. Use the shell table and apply the same tunnel
             // filter as the target payload; otherwise network.vpn stays WARN because the source
             // is unreadable even though the target view is clean.
-            String links = com.walter.claudewilson.RootShell.run(
-                    "ip -o link show up 2>/dev/null", 4096);
+            String netOut = com.walter.claudewilson.RootShell.run(
+                    "ip -o -4 addr show up scope global 2>/dev/null; echo ===LINKS===; ip -o link show up 2>/dev/null",
+                    8192);
             boolean sawLink = false;
-            for (String line : links.split("\\n")) {
+            boolean inLinks = false;
+            java.util.Set<String> seenNames = new java.util.LinkedHashSet<String>();
+            java.util.regex.Pattern v4Pat = java.util.regex.Pattern.compile(
+                    "^\\d+:\\s+([^\\s:@]+)[^\\s]*\\s+inet\\s+([0-9.]+)/");
+            for (String line : netOut.split("\\n")) {
+                String tr = line.trim();
+                if ("===LINKS===".equals(tr)) {
+                    inLinks = true;
+                    continue;
+                }
+                if (!inLinks) {
+                    java.util.regex.Matcher m = v4Pat.matcher(tr);
+                    if (m.find()) {
+                        String name = m.group(1).trim();
+                        String ip = m.group(2).trim();
+                        if (!name.isEmpty() && !"lo".equals(name) && !tunnelName(name)) {
+                            addresses.add(name + "  " + ip);
+                            seenNames.add(name);
+                            sawLink = true;
+                        }
+                    }
+                    continue;
+                }
                 String[] parts = line.split(":", 3);
                 if (parts.length < 2) continue;
                 String name = parts[1].trim();
+                int at = name.indexOf('@');
+                if (at > 0) name = name.substring(0, at);
                 if (name.isEmpty() || "lo".equals(name)) continue;
                 sawLink = true;
                 if (tunnelName(name)) continue;
-                names.add(name);
+                seenNames.add(name);
             }
+            names.addAll(seenNames);
             if (sawLink) {
                 // The target hook filters every tunnel and still returns an enumeration; an
                 // empty *filtered* list is the target's clean view, not an unreadable source.
@@ -701,14 +742,9 @@ public final class AndroidSnapshotCollector {
                 addresses, proxyHost, proxyPort, proxyViaVpn);
     }
 
-    /** The same prefixes the target payload filters (persona.js IF_BAD). */
+    /** The same tunnel/proxy prefixes the target NetworkHooks filters. */
     private static boolean tunnelName(String name) {
-        if (name == null) {
-            return false;
-        }
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.startsWith("tun") || lower.startsWith("ppp") || lower.startsWith("wg")
-                || lower.startsWith("tap") || lower.startsWith("utun");
+        return com.walter.claudewilson.model.NetworkRules.isKnownTunnelPrefix(name);
     }
 
     private static String append(String current, String addition) {

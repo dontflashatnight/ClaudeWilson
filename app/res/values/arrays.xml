@@ -3,6 +3,7 @@
     <string-array name="xposed_scope">
         <item>android</item>
         <item>com.anthropic.claude</item>
+        <item>com.anthropic.aibo</item>
         <item>com.openai.chatgpt</item>
     </string-array>
 </resources>

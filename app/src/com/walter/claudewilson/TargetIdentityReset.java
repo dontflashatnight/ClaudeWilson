@@ -23,15 +23,24 @@ final class TargetIdentityReset {
         if (!RootShell.shellReady()) {
             return "failed: root or Shizuku not ready";
         }
-        if (new RootActions(context).targetRunning(target)) {
+        RootActions ra = new RootActions(context);
+        if (ra.targetRunning(target)) {
             return "failed: target is running; stop it first";
         }
-        String pkg = target.packageName();
-        String out = RootShell.run("exec 2>&1; " + DataClean.command(pkg, null), 32768, 120000L);
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            if (ra.targetRunning(comp)) {
+                return "failed: companion target is running; stop it first";
+            }
+        }
+        String out = RootShell.run("exec 2>&1; " + DataClean.cleanCommand(context, target, true),
+                32768, 120000L);
         if (!DataClean.ok(out)) {
             return "failed: clear incomplete";
         }
         LedgerIngestor.clearAll(context, target.id(), Dashboard.activeUserId());
+        for (TargetSpec comp : com.walter.claudewilson.model.TargetRegistry.companions(target)) {
+            LedgerIngestor.clearAll(context, comp.id(), Dashboard.activeUserId());
+        }
         return "ok";
     }
 }

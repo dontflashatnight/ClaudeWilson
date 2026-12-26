@@ -192,6 +192,33 @@ public final class BodyguardPolicy {
     }
 
     /**
+     * Parses the standalone {@code active.target} sentinel identifying the single primary target
+     * group that currently holds the device-wide persona lock; empty means no cross-target lock.
+     */
+    public static String parseActiveTarget(String raw) {
+        String s = nn(raw).trim().toLowerCase(Locale.ROOT);
+        if (s.isEmpty() || !s.matches("[a-z0-9_-]{1,32}")) {
+            return "";
+        }
+        return s;
+    }
+
+    /**
+     * True when {@code targetPrimaryId} is permitted under the currently locked primary target
+     * {@code activePrimaryId}. Empty {@code activePrimaryId} permits any target with its own valid
+     * payload; otherwise only the matching primary target group (primary + companions) may run.
+     */
+    public static boolean isTargetAllowedByActiveLock(String activePrimaryId,
+                                                      String targetPrimaryId) {
+        String active = parseActiveTarget(activePrimaryId);
+        if (active.isEmpty()) {
+            return true;
+        }
+        String cur = parseActiveTarget(targetPrimaryId);
+        return !cur.isEmpty() && active.equals(cur);
+    }
+
+    /**
      * Pure process-start hosting classification shared with {@code SystemBodyguardHooks}.
      *
      * <p>Foreground activity launches must be aborted BEFORE task/starting-window creation (at
@@ -207,6 +234,78 @@ public final class BodyguardPolicy {
             return false;
         }
         return !norm.contains("activity");
+    }
+
+    /**
+     * Detects 1200-byte GREASE QUIC Initial UDP latency probes (RFC 8701/9000 reserved
+     * 0x?A?A?A?A version such as 0x1A2A3A4A with QUIC long header 0xC0..0xFF).
+     * Real HTTP/3, DNS, and WebRTC STUN/SRTP/DTLS traffic never carries a GREASE QUIC version.
+     */
+    public static boolean isGreaseQuicUdpProbe(byte[] data, int offset, int length) {
+        if (data == null || offset < 0 || length < 1200 || offset + 6 > data.length) {
+            return false;
+        }
+        int b0 = data[offset] & 0xFF;
+        if ((b0 & 0xC0) != 0xC0) {
+            return false;
+        }
+        int v1 = data[offset + 1] & 0xFF;
+        int v2 = data[offset + 2] & 0xFF;
+        int v3 = data[offset + 3] & 0xFF;
+        int v4 = data[offset + 4] & 0xFF;
+        return (v1 & 0x0F) == 0x0A
+                && (v2 & 0x0F) == 0x0A
+                && (v3 & 0x0F) == 0x0A
+                && (v4 & 0x0F) == 0x0A;
+    }
+
+    /** True when the socket target host refers to the device's own loopback interface. */
+    public static boolean isLoopbackHost(String host) {
+        if (host == null) {
+            return false;
+        }
+        String h = host.trim().toLowerCase(Locale.ROOT);
+        if (h.startsWith("/")) {
+            h = h.substring(1);
+        }
+        return "127.0.0.1".equals(h)
+                || "::1".equals(h)
+                || "0:0:0:0:0:0:0:1".equals(h)
+                || "localhost".equals(h);
+    }
+
+    /**
+     * Ports commonly probed by anti-fraud loopback scanners (e.g. Claude VM case 511) to detect
+     * local proxies (Clash/Sing-box/V2Ray/Tor), Frida, ADB, or Termux SSH.
+     */
+    public static boolean isSensitiveLoopbackProbePort(int port) {
+        switch (port) {
+            case 1080:
+            case 1081:
+            case 5037:
+            case 5555:
+            case 7890:
+            case 7891:
+            case 7892:
+            case 7893:
+            case 7897:
+            case 8022:
+            case 8080:
+            case 8888:
+            case 9050:
+            case 9090:
+            case 10808:
+            case 10809:
+            case 20170:
+            case 20171:
+            case 20172:
+            case 23946:
+            case 27042:
+            case 27043:
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static String nn(String value) {

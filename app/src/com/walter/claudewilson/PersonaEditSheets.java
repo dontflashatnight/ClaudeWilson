@@ -617,6 +617,18 @@ final class PersonaEditSheets {
                                    final boolean currentHookOnly, final String[] customRow,
                                    final List<CscOption> cscOptions, final String currentHwTag,
                                    final DeviceCallback callback) {
+        showDeviceCscSheet(ctx, region, presets, selfRow, currentPresetIdx, hasOverride,
+                currentHookOnly, customRow, cscOptions, currentHwTag, "", null, callback);
+    }
+
+    static void showDeviceCscSheet(final Context ctx, final Regions.R region,
+                                   final String[][] presets, final String[] selfRow,
+                                   final int currentPresetIdx, final boolean hasOverride,
+                                   final boolean currentHookOnly, final String[] customRow,
+                                   final List<CscOption> cscOptions, final String currentHwTag,
+                                   final String keyboxRaw,
+                                   final Consumer<Boolean> onOpenKeybox,
+                                   final DeviceCallback callback) {
         if (ctx == null || selfRow == null || callback == null) return;
 
         // Index 0 = selfDevice, 1..N = presets[0..N-1], -1 = custom
@@ -652,12 +664,12 @@ final class PersonaEditSheets {
         if (!hasOverride && selfRow.length >= 9
                 && PersonaSynth.isDomesticOemDevice(selfRow[1], selfRow[2], selfRow[3], selfRow[8])) {
             TextView tip = txt(ctx,
-                    Lang.t("当前为国产机，建议选同品牌国际版（默认仅 Hook 零重启）；注册/登录/内购需配合底层 TEESimulator / TrickyStore 重签硬件证明",
-                            "Domestic OEM detected; prefer same-brand global SKU (Hook-Only default). Sign-up/login/IAP require TEESimulator/TrickyStore attestation",
-                            "中国版端末を検出・同ブランド国際版を推奨（Hook のみ既定）。登録・ログイン・課金時は下層証明モジュール併用を推奨"),
-                    10.5f, AMBER, false);
-            tip.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 7));
-            tip.setBackground(box(ctx, 0x1AE5A93B, 0x66E5A93B, 10));
+                    Lang.t("国产机 · 建议同品牌国际版",
+                            "Domestic OEM · Global SKU advised",
+                            "中国版端末・国際版を推奨"),
+                    10.5f, AMBER, true);
+            tip.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
+            tip.setBackground(box(ctx, 0x1AE5A93B, 0x66E5A93B, 8));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
             tlp.topMargin = dp(ctx, 8);
             sheet.addView(tip, tlp);
@@ -686,8 +698,8 @@ final class PersonaEditSheets {
         ScrollView sv = new ScrollView(ctx);
         sv.setVerticalScrollBarEnabled(false);
         sv.addView(listHost);
-        int listMaxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.28f);
-        sheet.addView(sv, new LinearLayout.LayoutParams(-1, listMaxH));
+        int listMaxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.24f);
+        sheet.addView(sv, new LinearLayout.LayoutParams(-1, listMaxH, 1f));
 
         final LinearLayout pinnedHost = new LinearLayout(ctx);
         pinnedHost.setOrientation(LinearLayout.VERTICAL);
@@ -857,6 +869,52 @@ final class PersonaEditSheets {
                 segBar.addView(hookSeg, new LinearLayout.LayoutParams(0, -2, 1f));
                 segBar.addView(sysSeg, new LinearLayout.LayoutParams(0, -2, 1f));
                 pinnedHost.addView(segBar);
+            }
+
+            // Linked Hardware Attestation Key child row (directly coupled to model spoofing)
+            if (onOpenKeybox != null) {
+                final boolean willSpoof = selectedIdx[0] != 0;
+                int kbCol = KeyboxSheets.statusColor(keyboxRaw, willSpoof);
+                String kbLbl = KeyboxSheets.shortLabel(keyboxRaw, willSpoof);
+                boolean kbAlert = willSpoof && (kbCol == RED || kbCol == AMBER);
+
+                LinearLayout kbRow = new LinearLayout(ctx);
+                kbRow.setOrientation(LinearLayout.HORIZONTAL);
+                kbRow.setGravity(Gravity.CENTER_VERTICAL);
+                kbRow.setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9));
+                int kbFill = kbAlert ? (kbCol == RED ? 0x1AE55353 : 0x16E5A93B) : BG;
+                int kbStroke = kbAlert ? (kbCol == RED ? 0x73E55353 : 0x66E5A93B)
+                        : (willSpoof ? 0x552EC4B6 : STROKE);
+                kbRow.setBackground(box(ctx, kbFill, kbStroke, 10));
+                LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(-1, -2);
+                klp.topMargin = dp(ctx, 8);
+                kbRow.setLayoutParams(klp);
+
+                View kbDot = new View(ctx);
+                GradientDrawable kbDotBg = new GradientDrawable();
+                kbDotBg.setShape(GradientDrawable.OVAL);
+                kbDotBg.setColor(kbCol);
+                kbDot.setBackground(kbDotBg);
+                LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(dp(ctx, 6), dp(ctx, 6));
+                kdlp.rightMargin = dp(ctx, 8);
+                kbRow.addView(kbDot, kdlp);
+
+                TextView kbTitle = txt(ctx,
+                        Lang.t("硬件证明 Key", "Attestation key", "証明 Key"),
+                        11f, willSpoof ? FG : DIM, willSpoof);
+                kbTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+                kbRow.addView(kbTitle);
+
+                TextView kbStat = mono(ctx, kbLbl + " ›", 10f, kbCol);
+                kbStat.setSingleLine(true);
+                kbStat.setEllipsize(TextUtils.TruncateAt.END);
+                kbRow.addView(kbStat);
+
+                kbRow.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    onOpenKeybox.accept(willSpoof);
+                });
+                pinnedHost.addView(kbRow);
             }
 
             // Collapsible CSC actions (if device exposes writable tags)
@@ -1828,24 +1886,8 @@ final class PersonaEditSheets {
 
     private static void presentBottomSheet(Context ctx, Dialog dialog, View content) {
         dialog.setContentView(content);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(CARD);
-            float r = dp(ctx, 22);
-            bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-            bg.setStroke(dp(ctx, 1), STROKE2);
-            w.setBackgroundDrawable(bg);
-            w.setDimAmount(0.68f);
-            w.setGravity(Gravity.BOTTOM);
-            int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.84f);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            content.addOnLayoutChangeListener((v, l, t, ri, b, ol, ot, ori, ob) -> {
-                if (b - t > maxH) {
-                    w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, maxH);
-                }
-            });
-        }
+        UiSection.styleBottomSheetWindow(ctx, dialog.getWindow(), content,
+                CARD, STROKE2, 22, 0.84f);
         dialog.show();
     }
 

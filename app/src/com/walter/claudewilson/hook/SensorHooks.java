@@ -29,6 +29,8 @@ final class SensorHooks {
 
     private static final Map<Object, Object> PROXIES =
             Collections.synchronizedMap(new IdentityHashMap<Object, Object>());
+    private static final com.walter.claudewilson.model.CryptoSignalNoise NOISE =
+            com.walter.claudewilson.model.CryptoSignalNoise.ephemeral();
 
     private SensorHooks() {
     }
@@ -40,24 +42,30 @@ final class SensorHooks {
         }
         try {
             Class<?> manager = XposedHelpers.findClass("android.hardware.SensorManager", loader);
-            Class<?> listenerClass = XposedHelpers.findClass(
+            final Class<?> listenerClass = XposedHelpers.findClass(
                     "android.hardware.SensorEventListener", loader);
+            final Class<?> listener2Class = XposedHelpers.findClassIfExists(
+                    "android.hardware.SensorEventListener2", loader);
             XposedBridge.hookAllMethods(manager, "registerListener", new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     SensorEventListener listener = null;
-                    Sensor sensor = null;
                     for (Object arg : param.args) {
                         if (arg instanceof SensorEventListener) {
                             listener = (SensorEventListener) arg;
-                        } else if (arg instanceof Sensor) {
-                            sensor = (Sensor) arg;
+                            break;
                         }
                     }
                     if (listener == null) {
                         return;
                     }
-                    Object proxy = proxy(listener, listenerClass, config);
-                    PROXIES.put(listener, proxy);
+                    Object proxy;
+                    synchronized (PROXIES) {
+                        proxy = PROXIES.get(listener);
+                        if (proxy == null) {
+                            proxy = proxy(listener, listenerClass, listener2Class, config);
+                            PROXIES.put(listener, proxy);
+                        }
+                    }
                     for (int i = 0; i < param.args.length; i++) {
                         if (param.args[i] == listener) {
                             param.args[i] = proxy;
@@ -67,14 +75,23 @@ final class SensorHooks {
             });
             XposedBridge.hookAllMethods(manager, "unregisterListener", new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    // 1-arg unregisterListener(listener) detaches all sensors; 2-arg
+                    // unregisterListener(listener, sensor) keeps the shared proxy alive for remaining sensors.
+                    boolean unregisterAll = param.args != null && param.args.length == 1;
                     for (int i = 0; i < param.args.length; i++) {
-                        Object proxy = PROXIES.remove(param.args[i]);
+                        Object orig = param.args[i];
+                        if (!(orig instanceof SensorEventListener)) continue;
+                        Object proxy;
+                        synchronized (PROXIES) {
+                            proxy = unregisterAll ? PROXIES.remove(orig) : PROXIES.get(orig);
+                        }
                         if (proxy != null) {
                             param.args[i] = proxy;
                         }
                     }
                 }
             });
+            hookSensorListIdentity(manager, config);
             status = "ok";
             if (HookEntry.debugLog) {
                 XposedBridge.log("ClaudeWilsonHook sensors status=ok");
@@ -85,46 +102,79 @@ final class SensorHooks {
         }
     }
 
-    private static Object proxy(SensorEventListener listener, Class<?> listenerClass,
-            HookConfig config) {
-        return Proxy.newProxyInstance(
-                listenerClass.getClassLoader() == null
-                        ? SensorHooks.class.getClassLoader() : listenerClass.getClassLoader(),
-                new Class<?>[]{listenerClass},
-                new Handler(listener, config));
+    private static void hookSensorListIdentity(Class<?> manager, final HookConfig config) {
+        if (config == null || !HookContext.isModelSpoofed(config)) {
+            return;
+        }
+        final com.walter.claudewilson.model.PersonaSynth.SensorHardwareProfile profile =
+                com.walter.claudewilson.model.PersonaSynth.sensorProfileForModel(
+                        config.build.get("BRAND"),
+                        config.build.get("MODEL"),
+                        config.build.get("SOC_MODEL"));
+        if (profile == null) {
+            return;
+        }
+        try {
+            XposedBridge.hookAllMethods(Sensor.class, "getVendor", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof Sensor && profile.vendor != null
+                            && !profile.vendor.isEmpty()) {
+                        param.setResult(profile.vendor);
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(Sensor.class, "getName", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!(param.thisObject instanceof Sensor)) return;
+                    String newName = mappedSensorName(((Sensor) param.thisObject).getType(), profile);
+                    if (newName != null) {
+                        param.setResult(newName);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("ClaudeWilsonHook sensorIdentity: " + t);
+        }
     }
 
-    private static float[] values(int type, HookConfig config) {
+    private static String mappedSensorName(
+            int type, com.walter.claudewilson.model.PersonaSynth.SensorHardwareProfile p) {
         switch (type) {
             case Sensor.TYPE_ACCELEROMETER:
-                return config.sensorAccel != null ? config.sensorAccel
-                        : new float[]{0.02f, -0.01f, 9.81f};
-            case Sensor.TYPE_MAGNETIC_FIELD:
-                return config.sensorMag != null ? config.sensorMag
-                        : new float[]{22.0f, -38.0f, 30.0f};
+            case Sensor.TYPE_ACCELEROMETER_UNCALIBRATED:
+                return p.accelName;
             case Sensor.TYPE_GYROSCOPE:
-                return config.sensorGyro != null ? config.sensorGyro
-                        : new float[]{0.001f, -0.002f, 0.001f};
+            case Sensor.TYPE_GYROSCOPE_UNCALIBRATED:
+                return p.gyroName;
+            case Sensor.TYPE_MAGNETIC_FIELD:
+            case Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED:
+                return p.magName;
             case Sensor.TYPE_LIGHT:
-                return new float[]{config.sensorLight};
-            case Sensor.TYPE_PRESSURE:
-                return new float[]{config.sensorPressure};
+                return p.lightName;
             case Sensor.TYPE_PROXIMITY:
-                return new float[]{config.sensorProximity};
+                return p.proxName;
+            case Sensor.TYPE_PRESSURE:
+                return p.pressureName;
             case Sensor.TYPE_GRAVITY:
-                return config.sensorAccel != null ? config.sensorAccel
-                        : new float[]{0.0f, 0.0f, 9.81f};
-            case Sensor.TYPE_LINEAR_ACCELERATION:
-                return new float[]{0.0f, 0.0f, 0.0f};
+                return p.gravityName;
             case Sensor.TYPE_ROTATION_VECTOR:
-                return new float[]{0.0f, 0.0f, 0.0f, 1.0f};
-            case Sensor.TYPE_AMBIENT_TEMPERATURE:
-                return new float[]{25.0f};
-            case Sensor.TYPE_RELATIVE_HUMIDITY:
-                return new float[]{45.0f};
+            case Sensor.TYPE_GAME_ROTATION_VECTOR:
+                return p.rotVecName;
             default:
                 return null;
         }
+    }
+
+    private static Object proxy(SensorEventListener listener, Class<?> listenerClass,
+            Class<?> listener2Class, HookConfig config) {
+        Class<?>[] ifaces = (listener2Class != null && listener2Class.isInstance(listener))
+                ? new Class<?>[]{listener2Class}
+                : new Class<?>[]{listenerClass};
+        return Proxy.newProxyInstance(
+                listenerClass.getClassLoader() == null
+                        ? SensorHooks.class.getClassLoader() : listenerClass.getClassLoader(),
+                ifaces,
+                new Handler(listener, config));
     }
 
     private static final class Handler implements InvocationHandler {
@@ -140,11 +190,15 @@ final class SensorHooks {
             if ("onSensorChanged".equals(method.getName()) && args != null && args.length > 0
                     && args[0] instanceof SensorEvent) {
                 SensorEvent event = (SensorEvent) args[0];
-                float[] replacement = values(event.sensor.getType(), config);
-                if (replacement != null) {
-                    int count = Math.min(replacement.length, event.values.length);
-                    System.arraycopy(replacement, 0, event.values, 0, count);
-                    events.incrementAndGet();
+                if (event.sensor != null && event.values != null && event.values.length > 0) {
+                    int written = NOISE.synthesizeSensorValues(
+                            event.sensor.getType(),
+                            config.sensorAccel, config.sensorGyro, config.sensorMag,
+                            config.sensorLight, config.sensorPressure, config.sensorProximity,
+                            event.timestamp, event.values);
+                    if (written > 0) {
+                        events.incrementAndGet();
+                    }
                 }
             }
             try {
